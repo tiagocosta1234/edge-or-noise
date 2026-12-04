@@ -10,6 +10,10 @@ from datetime import date
 from pathlib import Path
 
 
+class ConfigError(ValueError):
+    """edge.toml is missing, malformed or inconsistent."""
+
+
 @dataclass(frozen=True)
 class Market:
     symbol: str = "NQ"
@@ -30,7 +34,7 @@ class Split:
         d0, d1 = self.discovery
         c0, c1 = self.confirmation
         if not (d0 <= d1 < c0 <= c1):
-            raise ValueError("split must be: discovery start <= discovery end < confirmation start <= end")
+            raise ConfigError("split must be: discovery start <= discovery end < confirmation start <= end")
 
 
 @dataclass(frozen=True)
@@ -70,21 +74,31 @@ def config_hash(cfg: Config) -> str:
 
 def _window(pair: list[str]) -> tuple[date, date]:
     if len(pair) != 2:
-        raise ValueError(f"a window needs exactly two dates, got {pair!r}")
+        raise ConfigError(f"a window needs exactly two dates, got {pair!r}")
     return date.fromisoformat(pair[0]), date.fromisoformat(pair[1])
 
 
 def load_config(path: str | Path = "edge.toml") -> Config:
     path = Path(path)
-    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"{path}: not valid TOML ({e})") from e
     base = path.parent
-    sp = raw["split"]
-    paths = raw.get("paths", {})
-    return Config(
-        data_path=(base / raw["data"]["path"]),
-        market=Market(**raw.get("market", {})),
-        split=Split(discovery=_window(sp["discovery"]), confirmation=_window(sp["confirmation"])),
-        stats=Stats(**raw.get("stats", {})),
-        trial_log=base / paths.get("trial_log", "trials.jsonl"),
-        results_dir=base / paths.get("results_dir", "results"),
-    )
+    try:
+        sp = raw["split"]
+        paths = raw.get("paths", {})
+        return Config(
+            data_path=(base / raw["data"]["path"]),
+            market=Market(**raw.get("market", {})),
+            split=Split(discovery=_window(sp["discovery"]), confirmation=_window(sp["confirmation"])),
+            stats=Stats(**raw.get("stats", {})),
+            trial_log=base / paths.get("trial_log", "trials.jsonl"),
+            results_dir=base / paths.get("results_dir", "results"),
+        )
+    except ConfigError as e:
+        raise ConfigError(f"{path}: {e}") from e
+    except KeyError as e:
+        raise ConfigError(f"{path}: missing setting {e}") from e
+    except (TypeError, ValueError) as e:  # unknown keys in a section, or a malformed date
+        raise ConfigError(f"{path}: {e}") from e

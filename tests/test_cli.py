@@ -56,3 +56,32 @@ def test_cli_tampered_log(tmp_path, capsys):
     capsys.readouterr()
     assert main(["verify", "--config", str(cfg_path)]) == 2
     assert "contents were edited" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (lambda t: t.replace("[split]", "[splitt]"), "missing setting 'split'"),
+        (lambda t: t.replace("[stats]", "[stats]\nalpah = 0.1"), "alpah"),
+        (lambda t: t + "\n[[[", "not valid TOML"),
+    ],
+    ids=["missing-section", "typo-key", "bad-toml"],
+)
+def test_cli_bad_config(tmp_path, capsys, edit, message):
+    cfg_path, _ = write_project(tmp_path, make_rth_days(n_days=30))
+    cfg_path.write_text(edit(cfg_path.read_text()))
+    assert main(["report", "--config", str(cfg_path)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and message in err
+
+
+def test_cli_engine_bugs_are_not_hidden(tmp_path, monkeypatch):
+    cfg_path, rule_path = write_project(tmp_path, make_rth_days(n_days=30))
+    assert main(["lock", str(rule_path), "--config", str(cfg_path)]) == 0
+
+    def boom(*args, **kwargs):
+        raise ValueError("engine bug")
+
+    monkeypatch.setattr("edge_or_noise.__main__.discover", boom)
+    with pytest.raises(ValueError, match="engine bug"):
+        main(["discover", str(rule_path), "--config", str(cfg_path)])

@@ -5,9 +5,9 @@ from __future__ import annotations
 import argparse
 import sys
 
-from .config import load_config
+from .config import ConfigError, load_config
 from .report import build_report
-from .rules import load_rule
+from .rules import RuleError, load_rule
 from .runner import Refused, confirm, discover, open_log
 from .trials import LogError, TrialLog
 
@@ -46,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     except Refused as e:
         print(f"REFUSED: {e}", file=sys.stderr)
         return 2
-    except (LogError, OSError, ValueError) as e:  # bad rule or config (RuleError, TOML errors are ValueErrors)
+    except (RuleError, ConfigError, LogError, OSError) as e:  # user input problems; anything else is a bug
         print(f"error: {e}", file=sys.stderr)
         return 2
     return 0
