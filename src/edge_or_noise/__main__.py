@@ -3,12 +3,16 @@
 python -m edge_or_noise {lock,discover,confirm} RULE.toml [--config edge.toml]
 python -m edge_or_noise {report,verify} [--config edge.toml]
 python -m edge_or_noise idea "plain-English idea" [--yes] [--rules-dir DIR] [--config edge.toml]
+python -m edge_or_noise idea "plain-English idea" --manual           (no API: writes a prompt to paste into a chat)
+python -m edge_or_noise idea "plain-English idea" --reply REPLY.json (no API: runs the reply the chat gave)
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
+from pathlib import Path
 from typing import Any
 
 from .config import ConfigError, load_config
@@ -21,12 +25,35 @@ NEEDS_RULE = ("lock", "discover", "confirm")
 NOT_EXPRESSIBLE = 3
 
 
-def _idea(text: str, cfg: Any, rules_dir: str, yes: bool, client: Any) -> int:
-    """Idea -> rule (no data) -> you approve -> lock -> discover -> commentary. Never confirms."""
+def _write(directory: str, name: str, text: str) -> Path:
+    path = Path(directory) / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _idea(
+    text: str, cfg: Any, rules_dir: str, yes: bool, client: Any, manual: bool = False, reply: str | None = None
+) -> int:
+    """Idea -> rule (no data) -> you approve -> lock -> discover -> commentary. Never confirms.
+
+    ``manual`` and ``reply`` do the same without the API: the translation request becomes a prompt file
+    to paste into any chat, and the chat's reply is checked exactly as an API reply would be.
+    """
     from . import agent
 
     log = open_log(cfg)  # refuse a changed edge.toml before spending anything on the API
-    tr = agent.translate(text, client=client)
+    tag = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+    if manual:
+        prompt = _write(rules_dir, f"prompt-{tag}.md", agent.manual_prompt(text))
+        print(f"Prompt written to {prompt}. Nothing was locked.")
+        print("Paste it into a chat with Claude, save the JSON it replies with as reply.json, then run:")
+        print(f'  python -m edge_or_noise idea "{text}" --reply reply.json')
+        return 0
+    if reply is not None:
+        tr = agent.parse_manual_reply(text, Path(reply).read_text(encoding="utf-8"))
+    else:
+        tr = agent.translate(text, client=client)
     if not tr.expressible or tr.rule is None or tr.rule_hash is None:
         print("The rule language can't express this idea exactly, so nothing was locked:")
         for d in tr.differences:
@@ -53,8 +80,15 @@ def _idea(text: str, cfg: Any, rules_dir: str, yes: bool, client: Any) -> int:
     ok, why = discovery_verdict(open_log(cfg), tr.rule_hash, cfg)
     print(f"\ndiscover: n={s['n']} mean {s['mean']:+.4f} {payload['metric']} t {s['t']:+.2f}")
     print(f"Verdict (decided by code): {'PASS' if ok else 'FAIL'}: {why}")
-    note = agent.comment(tr.rule, payload, f"{'PASS' if ok else 'FAIL'}: {why}", client=client)
-    print(f"\nCommentary (from the model, not a verdict):\n{note}")
+    verdict = f"{'PASS' if ok else 'FAIL'}: {why}"
+    if reply is not None:
+        cp = _write(
+            rules_dir, f"commentary-prompt-{tr.rule_hash[:8]}.md", agent.comment_prompt(tr.rule, payload, verdict)
+        )
+        print(f"\nFor commentary, paste {cp} into a chat (optional: the verdict above stands either way).")
+    else:
+        note = agent.comment(tr.rule, payload, verdict, client=client)
+        print(f"\nCommentary (from the model, not a verdict):\n{note}")
     if ok:
         print(f"\nConfirmation is yours to run, once: python -m edge_or_noise confirm {path}")
     return 0
@@ -67,6 +101,9 @@ def main(argv: list[str] | None = None, client: Any = None) -> int:
     p.add_argument("--config", default="edge.toml")
     p.add_argument("--yes", action="store_true", help="idea: lock and run without asking")
     p.add_argument("--rules-dir", default="rules/agent", help="idea: where to write the rule file")
+    no_api = p.add_mutually_exclusive_group()
+    no_api.add_argument("--manual", action="store_true", help="idea: write a prompt to paste into a chat (no API)")
+    no_api.add_argument("--reply", metavar="FILE", help="idea: run the JSON reply the chat gave (no API)")
     a = p.parse_args(argv)
     if a.command in NEEDS_RULE and not a.rule:
         p.error(f"{a.command} needs a rule file")
@@ -79,7 +116,7 @@ def main(argv: list[str] | None = None, client: Any = None) -> int:
         cfg = load_config(a.config)
         log = TrialLog(cfg.trial_log)
         if a.command == "idea":
-            return _idea(a.rule, cfg, a.rules_dir, a.yes, client)
+            return _idea(a.rule, cfg, a.rules_dir, a.yes, client, a.manual, a.reply)
         if a.command == "lock":
             rule, h = load_rule(a.rule)
             log = open_log(cfg)

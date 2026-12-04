@@ -86,6 +86,17 @@ python -m edge_or_noise idea "At noon, trade in the direction of the move since 
 
 There is no path from the agent to `confirm`. Confirmation stays a command you run yourself.
 
+### Without an API key
+
+The API is optional. `--manual` writes the same translation request to a prompt file you paste into any chat with Claude; `--reply` runs the JSON it gives back:
+
+```
+python -m edge_or_noise idea "At noon, trade in the direction of the move since the open; exit at 15:59." --manual
+python -m edge_or_noise idea "At noon, trade in the direction of the move since the open; exit at 15:59." --reply reply.json
+```
+
+The reply goes through the same checks as an API reply: schema, rule validation, and the refusal of anything the rule language can't express. An invalid reply stops with an error you can paste back into the chat. The lock entry records `source: manual`, so the log shows the translation didn't come from the API. For commentary, `--reply` writes a second prompt file holding only what the API request would hold; the verdict comes from the code either way.
+
 ## Where this came from
 
 It started as a night of manual research on NQ futures (1-minute bars, 2019–2026). Six ideas were tested by hand with this exact discipline:
@@ -136,7 +147,7 @@ need no market data. Warnings fail the test suite. See [CONTRIBUTING.md](CONTRIB
 
 - **v0.0: data validator.** ✅
 - **v0.1: honest runner.** ✅ Locked rule files, a 1-minute bar simulator with costs, the discovery/confirmation split, baselines, a trial log and a generated markdown report. No AI yet.
-- **v0.2: agent in the loop.** Plain-English idea → rule file → run → report. The loop is built (above). Still to do: more signal types (prior-close anchors for the gap and momentum ideas), each with a test reproducing the hand-run result, then the demo: rerun the six ideas from the original research and reach the same verdicts. Ideas the language can't express, such as the video's EMA pullback, should be refused, not approximated.
+- **v0.2: agent in the loop.** Plain-English idea → rule file → run → report. The loop is built (above), with a no-API manual mode, and prior-close signals reproduce the hand-run gap and momentum results. Still to do: the demo: rerun the six ideas from the original research and reach the same verdicts. Ideas the language can't express, such as the video's EMA pullback, should be refused, not approximated.
 - **v0.3: idea generation.** The agent proposes new ideas from what failed before, with a memory of past results.
 - **v0.4: several markets.** Runs a result on other markets automatically to check it isn't specific to one.
 - **Later:** a web dashboard of the scorecards, and export of rules that pass to NinjaScript strategy templates.
