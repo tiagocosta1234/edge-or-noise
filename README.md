@@ -72,23 +72,46 @@ What the runner enforces:
 
 ## The agent (v0.2, on `main`)
 
+The model can run in three places. The checks are the same for all three, and the lock entry records which one wrote the rule.
+
+| | Command | Cost | Recorded as |
+|---|---|---|---|
+| **On your machine** | `idea "..." --local` | free | `source: local`, model name and weights digest |
+| Claude through the API | `idea "..."` | API credits | `source: api`, model and request IDs |
+| Any chat, by hand | `idea "..." --manual`, then `--reply` | free | `source: manual` |
+
+### On your machine (recommended)
+
+Install [Ollama](https://ollama.com), get a model, and run:
+
+```
+ollama pull qwen3:30b-a3b
+python -m edge_or_noise idea "At noon, trade in the direction of the move since the open; exit at 15:59." --local
+```
+
+`--local` uses `qwen3:30b-a3b` by default; `--local gemma4` or any other Ollama model works too. Nothing leaves your machine. The reply is held to the same JSON schema as the API's, at temperature 0 with a fixed seed, and the model's digest goes into the lock entry, so the exact weights that wrote a rule are on record. On a CPU (tested on a Ryzen 7 5700X with 32 GB of memory) a translation takes about 4 minutes. `OLLAMA_HOST` points it at another machine.
+
+### Claude through the API
+
 ```
 pip install -e ".[agent]"
 ant auth login                  # or set ANTHROPIC_API_KEY
 python -m edge_or_noise idea "At noon, trade in the direction of the move since the open; exit at 15:59."
 ```
 
-1. **Translate, with no data.** Claude (`claude-opus-5-5`) turns the idea into a rule file. The request holds the idea and the rule format, and nothing else: no prices, no results. The output is checked against the rule schema; an invalid rule is sent back with the error, at most 3 times.
+### What happens, whichever model runs
+
+1. **Translate, with no data.** The model (by default Claude, `claude-opus-5-5`) turns the idea into a rule file. The request holds the idea and the rule format, and nothing else: no prices, no results. The output is checked against the rule schema; an invalid rule is sent back with the error, at most 3 times.
 2. **Say what changed.** Every place the rule differs from the idea, or fills in something the idea left open, is listed. If the rule language can't express the idea exactly, the command stops there and **nothing is locked**. It never quietly approximates.
 3. **You approve.** It shows the rule and how many trials locking it will make, then asks. `--yes` skips the question.
-4. **Lock and discover.** The lock entry records the idea text, the listed differences, the model and the API request IDs.
+4. **Lock and discover.** The lock entry records the idea text, the listed differences, and which model wrote the rule.
 5. **Verdict by code, commentary by the model.** The pass/fail line comes from the runner. The model then comments on the discovery run only; it never receives confirmation results.
 
 There is no path from the agent to `confirm`. Confirmation stays a command you run yourself.
 
-### Without an API key
+### Any chat, by hand
 
-The API is optional. `--manual` writes the same translation request to a prompt file you paste into any chat with Claude; `--reply` runs the JSON it gives back:
+`--manual` writes the same translation request to a prompt file you paste into any chat with Claude; `--reply` runs the JSON it gives back:
 
 ```
 python -m edge_or_noise idea "At noon, trade in the direction of the move since the open; exit at 15:59." --manual

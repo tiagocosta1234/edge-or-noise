@@ -10,14 +10,23 @@ The model never decides what runs. It has two jobs, each a single request with n
 
 ``confirm`` is not reachable from here: a human runs it.
 
-The ``anthropic`` package is an optional extra (``pip install -e ".[agent]"``), imported lazily so the
-runner, the tests and CI need neither the network nor a key.
+The model runs in one of three places, and the lock entry records which:
+
+- ``OllamaBackend``: a model on this machine under Ollama. Free, nothing leaves the machine.
+- ``AnthropicBackend``: Claude through the API. The ``anthropic`` package is an optional extra
+  (``pip install -e ".[agent]"``), imported lazily so the runner, the tests and CI need neither the
+  network nor a key.
+- manual: a prompt file pasted into any chat, and the reply pasted back (``manual_prompt``).
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import urllib.error
+import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, cast
@@ -230,6 +239,113 @@ def _text(resp: Any) -> str:
     return "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
 
 
+# ------------------------------------------------------------------ backends
+@dataclass
+class Reply:
+    text: str
+    request_id: str
+    model: str
+    assistant_content: Any  # what goes back into the conversation when a rule is sent back for a fix
+
+
+class Backend(Protocol):
+    """Where the model runs. ``source`` goes into the lock entry's provenance."""
+
+    source: str
+
+    def chat(self, system: str, messages: list[dict[str, Any]], effort: str, schema: Any = None) -> Reply: ...
+
+
+class AnthropicBackend:
+    """Claude through the Anthropic API (needs credits)."""
+
+    source = "api"
+
+    def __init__(self, client: Client | None = None) -> None:
+        self.client = client or default_client()
+
+    def chat(self, system: str, messages: list[dict[str, Any]], effort: str, schema: Any = None) -> Reply:
+        resp = _request(self.client, system, messages, effort, schema)
+        rid = str(getattr(resp, "_request_id", None) or "")
+        return Reply(_text(resp), rid, str(getattr(resp, "model", None) or ""), resp.content)
+
+
+DEFAULT_LOCAL_MODEL = "qwen3:30b-a3b"
+LOCAL_TIMEOUT_S = 1800  # a large model on a CPU can take minutes per reply
+
+
+def ollama_url() -> str:
+    host = os.environ.get("OLLAMA_HOST", "").strip() or "127.0.0.1:11434"
+    if host.startswith("0.0.0.0"):  # a bind address, not one to connect to
+        host = "127.0.0.1" + host[len("0.0.0.0") :]
+    return (host if "://" in host else f"http://{host}").rstrip("/")
+
+
+Post = Callable[[str, dict[str, Any] | None], dict[str, Any]]
+
+
+def _http(url: str, body: dict[str, Any] | None) -> dict[str, Any]:
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=LOCAL_TIMEOUT_S) as r:
+        return cast(dict[str, Any], json.loads(r.read().decode("utf-8")))
+
+
+class OllamaBackend:
+    """A model running on this machine under Ollama (https://ollama.com). Free, and nothing leaves the machine.
+
+    The reply is constrained to the same JSON schema as the API's. Temperature 0 and a fixed seed make
+    a rerun give the same rule, and the model's digest goes into the lock entry, so the exact weights
+    that wrote a rule are on record.
+    """
+
+    source = "local"
+
+    def __init__(self, model: str = DEFAULT_LOCAL_MODEL, url: str | None = None, post: Post | None = None) -> None:
+        self.model = model
+        self.url = url or ollama_url()
+        self._post = post or _http
+        self._digest: str | None = None
+
+    def _call(self, path: str, body: dict[str, Any] | None) -> dict[str, Any]:
+        try:
+            return self._post(self.url + path, body)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                raise AgentError(f"Ollama has no model {self.model!r}. Get it with: ollama pull {self.model}") from e
+            raise AgentError(f"Ollama error {e.code} at {self.url}{path}") from e
+        except (urllib.error.URLError, OSError) as e:
+            raise AgentError(
+                f"couldn't reach Ollama at {self.url}. Start it (open Ollama, or run `ollama serve`)"
+            ) from e
+
+    def digest(self) -> str:
+        if self._digest is None:
+            tags = self._call("/api/tags", None).get("models", [])
+            names = {self.model, f"{self.model}:latest"}
+            found = [m.get("digest", "") for m in tags if m.get("name") in names or m.get("model") in names]
+            if not found:
+                raise AgentError(f"Ollama has no model {self.model!r}. Get it with: ollama pull {self.model}")
+            self._digest = str(found[0])
+        return self._digest
+
+    def chat(self, system: str, messages: list[dict[str, Any]], effort: str, schema: Any = None) -> Reply:
+        self.digest()  # fail early, with a clear message, if the model isn't there
+        body: dict[str, Any] = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}, *messages],
+            "stream": False,
+            "options": {"temperature": 0, "seed": 0, "num_ctx": 16384},
+        }
+        if schema is not None:
+            body["format"] = schema
+        out = self._call("/api/chat", body)
+        if out.get("done_reason") == "length":
+            raise AgentError("the local model's reply was cut off (context or length limit)")
+        text = str(out.get("message", {}).get("content", ""))
+        return Reply(text, "", str(out.get("model", self.model)), text)
+
+
 @dataclass
 class Translation:
     idea: str
@@ -240,10 +356,21 @@ class Translation:
     attempts: int
     request_ids: list[str] = field(default_factory=list)
     served_by: list[str] = field(default_factory=list)
-    source: str = "api"  # "api", or "manual" when the reply was pasted from a chat by hand
+    source: str = "api"  # "api"; "local" for a model on this machine; "manual" for a reply pasted by hand
+    model_digest: str = ""  # local only: the exact weights that answered
 
     def provenance(self) -> dict[str, Any]:
         """What goes into the lock entry: the idea, the model's caveats, and how the rule was produced."""
+        if self.source == "local":
+            return {
+                "idea": self.idea,
+                "differences_from_idea": self.differences,
+                "source": "local",
+                "runtime": "ollama",
+                "model": self.served_by[-1] if self.served_by else "",
+                "model_digest": self.model_digest,
+                "attempts": self.attempts,
+            }
         if self.source == "manual":
             return {
                 "idea": self.idea,
@@ -272,31 +399,42 @@ def _check_reply(out: Any) -> tuple[bool, list[str], dict[str, Any] | None]:
     return True, diffs, to_rule(out["rule"])
 
 
-def translate(idea: str, client: Client | None = None, max_attempts: int = MAX_ATTEMPTS) -> Translation:
-    """Idea -> rule. The request holds the idea and the rule format only: no data, no results."""
-    client = client or default_client()
+def translate(
+    idea: str, client: Client | None = None, max_attempts: int = MAX_ATTEMPTS, backend: Backend | None = None
+) -> Translation:
+    """Idea -> rule. The request holds the idea and the rule format only: no data, no results.
+
+    ``backend`` is where the model runs; by default Claude through the API (with ``client``).
+    """
+    backend = backend or AnthropicBackend(client)
+    digest = backend.digest() if isinstance(backend, OllamaBackend) else ""
     messages: list[dict[str, Any]] = [{"role": "user", "content": f"Idea:\n{idea}"}]
     ids: list[str] = []
     models: list[str] = []
+
+    def result(ok: bool, diffs: list[str], rule: dict[str, Any] | None, attempt: int) -> Translation:
+        h = rule_hash(rule) if rule is not None else None
+        return Translation(idea, ok, diffs, rule, h, attempt, ids, models, backend.source, digest)
+
     for attempt in range(1, max_attempts + 1):
-        resp = _request(client, SYSTEM_TRANSLATE, messages, "high", output_schema())
-        ids.append(str(getattr(resp, "_request_id", None) or ""))
-        models.append(str(getattr(resp, "model", None) or ""))
+        reply = backend.chat(SYSTEM_TRANSLATE, messages, "high", output_schema())
+        ids.append(reply.request_id)
+        models.append(reply.model)
         try:
-            out = json.loads(_text(resp))
+            out = json.loads(_strip_fence(reply.text))
         except json.JSONDecodeError as e:
             raise AgentError(f"the model's reply wasn't valid JSON: {e}") from e
         try:
             ok, diffs, rule = _check_reply(out)
         except (RuleError, KeyError, TypeError) as e:
             messages += [
-                {"role": "assistant", "content": resp.content},
+                {"role": "assistant", "content": reply.assistant_content},
                 {"role": "user", "content": f"That rule is invalid: {e}. Return a corrected one."},
             ]
             continue
         if not ok or rule is None:
-            return Translation(idea, False, diffs, None, None, attempt, ids, models)
-        return Translation(idea, True, diffs, rule, rule_hash(rule), attempt, ids, models)
+            return result(False, diffs, None, attempt)
+        return result(True, diffs, rule, attempt)
     raise AgentError(f"no valid rule after {max_attempts} attempts")
 
 
@@ -357,12 +495,17 @@ COMMENT_FIELDS = (
 )
 
 
-def comment(rule: dict[str, Any], discovery_payload: dict[str, Any], verdict: str, client: Client | None = None) -> str:
+def comment(
+    rule: dict[str, Any],
+    discovery_payload: dict[str, Any],
+    verdict: str,
+    client: Client | None = None,
+    backend: Backend | None = None,
+) -> str:
     """Commentary on one discovery run. Gets an allowlisted part of that run's payload: never confirmation."""
-    client = client or default_client()
+    backend = backend or AnthropicBackend(client)
     body = _comment_body(rule, discovery_payload, verdict)
-    resp = _request(client, SYSTEM_COMMENT, [{"role": "user", "content": body}], "medium")
-    return _text(resp).strip()
+    return backend.chat(SYSTEM_COMMENT, [{"role": "user", "content": body}], "medium").text.strip()
 
 
 def _comment_body(rule: dict[str, Any], discovery_payload: dict[str, Any], verdict: str) -> str:
