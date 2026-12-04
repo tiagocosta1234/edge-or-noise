@@ -113,8 +113,15 @@ class TrialLog:
             f.write(json.dumps(entry, sort_keys=True) + "\n")
         return entry
 
-    def lock(self, rule: dict[str, Any], rule_hash: str) -> dict[str, Any]:
-        """Record a rule before any data is loaded. Locking the same rule twice is a no-op."""
+    def lock(self, rule: dict[str, Any], rule_hash: str, provenance: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Record a rule before any data is loaded. Locking the same rule twice is a no-op.
+
+        ``provenance`` (optional) records where the rule came from, e.g. the agent's idea text and caveats.
+        It is not part of the rule, so it doesn't change the hash.
+        """
         if self.is_locked(rule_hash):
             return self.of_kind("lock", rule_hash)[0]
-        return self.append("lock", rule_hash, {"rule": rule})
+        payload: dict[str, Any] = {"rule": rule}
+        if provenance is not None:
+            payload["provenance"] = provenance
+        return self.append("lock", rule_hash, payload)

@@ -1,0 +1,308 @@
+"""The agent layer: plain-English idea -> rule file, and commentary on a discovery run.
+
+The model never decides what runs. It has two jobs, each a single request with no tools:
+
+1. ``translate``: turn an idea into a rule. It sees the idea and the rule format, and **no market
+   data and no results**. Its output is checked by ``rules.normalize``. If the idea can't be
+   expressed exactly, it must say so, and nothing is locked. It must never quietly approximate.
+2. ``comment``: explain a finished discovery run. It sees that run's logged summary only, never
+   confirmation results, and the pass/fail verdict is printed by code, not by the model.
+
+``confirm`` is not reachable from here: a human runs it.
+
+The ``anthropic`` package is an optional extra (``pip install -e ".[agent]"``), imported lazily so the
+runner, the tests and CI need neither the network nor a key.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol, cast
+
+from .rules import DIRECTIONS, SIGNAL_TYPES, STOP_TYPES, TARGET_TYPES, RuleError, normalize, rule_hash
+
+MODEL = "claude-opus-5-5"
+CREDENTIALS_HELP = "Sign in with `ant auth login`, or set ANTHROPIC_API_KEY"
+MAX_ATTEMPTS = 3
+
+# JSON type of every rule field the model can fill. A test checks this covers every field in rules.py.
+FIELD_TYPES: dict[str, str] = {
+    "anchor_time": "string",
+    "entry_time": "string",
+    "points": "number",
+    "fraction": "number",
+    "lookback_days": "integer",
+    "r": "number",
+}
+
+
+class AgentError(RuntimeError):
+    """The model couldn't produce a valid rule, declined, or was cut off."""
+
+
+class Messages(Protocol):
+    def create(self, **kwargs: Any) -> Any: ...
+
+
+class Beta(Protocol):
+    @property
+    def messages(self) -> Messages: ...
+
+
+class Client(Protocol):
+    """The slice of ``anthropic.Anthropic`` the agent uses, so tests can pass a fake."""
+
+    @property
+    def beta(self) -> Beta: ...
+
+
+def default_client() -> Client:
+    try:
+        import anthropic
+    except ImportError as e:  # pragma: no cover - depends on the environment
+        raise AgentError('the agent needs the anthropic package: pip install -e ".[agent]"') from e
+    try:
+        # cast: the SDK's typed create() is narrower than this Protocol's **kwargs, which fakes rely on
+        client = cast(Client, anthropic.Anthropic())
+    except anthropic.AnthropicError as e:
+        raise AgentError(f"{e}. {CREDENTIALS_HELP}") from e
+    return client
+
+
+# ------------------------------------------------------------------ schema
+def _nullable(json_type: str) -> dict[str, Any]:
+    return {"anyOf": [{"type": json_type}, {"type": "null"}]}
+
+
+def _fields(names: set[str]) -> dict[str, Any]:
+    return {n: _nullable(FIELD_TYPES[n]) for n in sorted(names)}
+
+
+def _obj(props: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "object", "properties": props, "required": sorted(props), "additionalProperties": False}
+
+
+def output_schema() -> dict[str, Any]:
+    """The translation's output schema, built from the constants in rules.py so the two can't drift."""
+    signal_fields = set().union(*SIGNAL_TYPES.values())
+    stop_fields = set().union(*STOP_TYPES.values())
+    target_fields = set().union(*TARGET_TYPES.values())
+    rule = _obj(
+        {
+            "meta": _obj({"name": {"type": "string"}, "hypothesis": {"type": "string"}}),
+            "signal": _obj(
+                {
+                    "type": {"type": "string", "enum": sorted(SIGNAL_TYPES)},
+                    "direction": {"type": "string", "enum": sorted(DIRECTIONS)},
+                    **_fields(signal_fields),
+                }
+            ),
+            "exit": _obj(
+                {
+                    "time": {"type": "string"},
+                    "stop": _obj({"type": {"type": "string", "enum": sorted(STOP_TYPES)}, **_fields(stop_fields)}),
+                    "target": _obj(
+                        {"type": {"type": "string", "enum": sorted(TARGET_TYPES)}, **_fields(target_fields)}
+                    ),
+                }
+            ),
+        }
+    )
+    return _obj(
+        {
+            "expressible": {"type": "boolean"},
+            "differences_from_idea": {"type": "array", "items": {"type": "string"}},
+            "rule": rule,
+        }
+    )
+
+
+def _strip_nulls(x: Any) -> Any:
+    if isinstance(x, dict):
+        return {k: _strip_nulls(v) for k, v in x.items() if v is not None}
+    return x
+
+
+def to_rule(raw_rule: dict[str, Any]) -> dict[str, Any]:
+    """The model's rule (nulls for unused fields) -> a normalized rule authored by the agent."""
+    r = _strip_nulls(raw_rule)
+    r.setdefault("meta", {})["author"] = "agent"
+    return normalize(r)
+
+
+# ------------------------------------------------------------------ prompts
+RULE_FORMAT_DOC = """\
+A rule trades one market in the regular session (times are exchange local time, 24h "HH:MM").
+
+signal.type "direction_since": at entry_time, compare the price now with the price at anchor_time.
+  Up -> long, down -> short, flat -> no trade. Entry is the open of the bar starting at entry_time.
+  signal.direction: "both", or "long"/"short" to take only that side.
+exit.time: leave at the close of the last bar at or before this time (same day).
+exit.stop.type:
+  "none"
+  "points": a fixed distance in price points (field: points)
+  "range_fraction": fraction x the average regular-session high-low range of the previous
+     lookback_days sessions (fields: fraction, lookback_days)
+  "anchor": the stop sits at the anchor_time price
+exit.target.type: "none", or "r_multiple" (field: r), a target r times the stop distance. Needs a stop.
+Unused fields must be null.
+
+That is the whole language. There are no indicators, no prior-day prices, no gaps, no opening-range
+levels, no filters and no position sizing."""
+
+SYSTEM_TRANSLATE = f"""\
+You translate trading ideas into rule files for a backtester that guards against overfitting.
+
+{RULE_FORMAT_DOC}
+
+Rules for you:
+- Translate; don't improve. Don't add filters, stops or targets the idea doesn't ask for, and don't pick
+  parameters to make the idea look better. You will never see data or results.
+- If the idea needs anything the language can't express, set expressible to false and list what's
+  missing in differences_from_idea. Never approximate silently.
+- If it is expressible but you had to choose something the idea left open (a time, a side), set
+  expressible to true and list every such choice in differences_from_idea, in plain words.
+- meta.name: short kebab-case. meta.hypothesis: one sentence on why the idea might work."""
+
+SYSTEM_COMMENT = """\
+You comment on one discovery run of a trading rule for the person who proposed it. The pass/fail
+verdict has already been decided by code; don't restate it as your own judgement or soften it.
+In at most 120 words, plain prose: say what the numbers show (net vs gross, the two baselines, how
+stable it is across years) and whether costs or one year carry the result. Don't suggest parameter
+changes: every new variant is a new trial and raises the bar for all of them."""
+
+
+# ------------------------------------------------------------------ calls
+def _request(client: Client, system: str, messages: list[dict[str, Any]], effort: str, schema: Any = None) -> Any:
+    output_config: dict[str, Any] = {"effort": effort}
+    if schema is not None:
+        output_config["format"] = {"type": "json_schema", "schema": schema}
+    try:
+        resp = client.beta.messages.create(
+            model=MODEL,
+            max_tokens=16000,
+            system=system,
+            messages=messages,
+            output_config=output_config,
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",  # a policy decline is retried server-side on Anthropic's default fallback model
+        )
+    except Exception as e:
+        raise _api_error(e) from e
+    if resp.stop_reason == "refusal":
+        raise AgentError("the model declined this request")
+    if resp.stop_reason == "max_tokens":
+        raise AgentError("the model's reply was cut off (max_tokens)")
+    return resp
+
+
+def _api_error(e: Exception) -> Exception:
+    """Turn the SDK's typed errors into one clear AgentError; anything else is re-raised unchanged."""
+    try:
+        import anthropic
+    except ImportError:  # pragma: no cover
+        return e
+    if isinstance(e, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
+        return AgentError(f"the API rejected the credentials. {CREDENTIALS_HELP}")
+    if isinstance(e, anthropic.RateLimitError):
+        return AgentError("rate limited by the API after retries; try again later")
+    if isinstance(e, anthropic.APIStatusError):
+        return AgentError(f"API error {e.status_code}: {e.message} (request {e.request_id})")
+    if isinstance(e, anthropic.APIConnectionError):
+        return AgentError("couldn't reach the API (network error)")
+    return e
+
+
+def _text(resp: Any) -> str:
+    return "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
+
+
+@dataclass
+class Translation:
+    idea: str
+    expressible: bool
+    differences: list[str]
+    rule: dict[str, Any] | None
+    rule_hash: str | None
+    attempts: int
+    request_ids: list[str] = field(default_factory=list)
+
+    def provenance(self) -> dict[str, Any]:
+        """What goes into the lock entry: the idea, the model's caveats, and how the rule was produced."""
+        return {
+            "idea": self.idea,
+            "differences_from_idea": self.differences,
+            "model": MODEL,
+            "attempts": self.attempts,
+            "request_ids": self.request_ids,
+        }
+
+
+def translate(idea: str, client: Client | None = None, max_attempts: int = MAX_ATTEMPTS) -> Translation:
+    """Idea -> rule. The request holds the idea and the rule format only: no data, no results."""
+    client = client or default_client()
+    messages: list[dict[str, Any]] = [{"role": "user", "content": f"Idea:\n{idea}"}]
+    ids: list[str] = []
+    for attempt in range(1, max_attempts + 1):
+        resp = _request(client, SYSTEM_TRANSLATE, messages, "high", output_schema())
+        ids.append(str(getattr(resp, "_request_id", None) or ""))
+        try:
+            out = json.loads(_text(resp))
+        except json.JSONDecodeError as e:
+            raise AgentError(f"the model's reply wasn't valid JSON: {e}") from e
+        diffs = [str(d) for d in out.get("differences_from_idea", [])]
+        if not out.get("expressible"):
+            return Translation(idea, False, diffs, None, None, attempt, ids)
+        try:
+            rule = to_rule(out["rule"])
+        except (RuleError, KeyError, TypeError) as e:
+            messages += [
+                {"role": "assistant", "content": resp.content},
+                {"role": "user", "content": f"That rule is invalid: {e}. Return a corrected one."},
+            ]
+            continue
+        return Translation(idea, True, diffs, rule, rule_hash(rule), attempt, ids)
+    raise AgentError(f"no valid rule after {max_attempts} attempts")
+
+
+def comment(rule: dict[str, Any], discovery_payload: dict[str, Any], verdict: str, client: Client | None = None) -> str:
+    """Commentary on one discovery run. Gets that run's logged payload only: never confirmation results."""
+    client = client or default_client()
+    body = json.dumps({"rule": rule, "verdict": verdict, "discovery": discovery_payload}, indent=1, default=str)
+    resp = _request(client, SYSTEM_COMMENT, [{"role": "user", "content": body}], "medium")
+    return _text(resp).strip()
+
+
+# ------------------------------------------------------------------ rule files
+def _toml_value(v: Any) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int | float):
+        return repr(v)
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False)  # JSON string escapes are valid TOML basic strings
+    if isinstance(v, dict):
+        return "{ " + ", ".join(f"{k} = {_toml_value(x)}" for k, x in v.items()) + " }"
+    raise TypeError(f"can't write {v!r} to TOML")
+
+
+def to_toml(rule: dict[str, Any], idea: str = "") -> str:
+    """Write a normalized rule as a rule file. ``load_rule`` on the result gives back the same hash."""
+    lines = ["# Rule file written by the edge-or-noise agent. Once locked, any change is a new trial."]
+    lines += [f"# Idea: {line}" for line in idea.strip().splitlines()]
+    for section in ("meta", "signal", "exit"):
+        lines += ["", f"[{section}]"]
+        lines += [f"{k} = {_toml_value(v)}" for k, v in rule[section].items()]
+    return "\n".join(lines) + "\n"
+
+
+def write_rule(rule: dict[str, Any], directory: str | Path, idea: str = "") -> Path:
+    # The name comes from the model: keep it to safe characters so it can't escape the directory.
+    slug = re.sub(r"[^a-z0-9]+", "-", rule["meta"]["name"].lower()).strip("-")[:60] or "rule"
+    path = Path(directory) / f"{slug}-{rule_hash(rule)[:8]}.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(to_toml(rule, idea), encoding="utf-8")
+    return path

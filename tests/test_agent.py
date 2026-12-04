@@ -1,0 +1,284 @@
+"""The agent layer, tested with a fake client: no network, no key, no model calls."""
+
+import json
+from types import SimpleNamespace
+
+import anthropic
+import httpx2
+import pytest
+
+from conftest import make_rth_days, write_project
+from edge_or_noise import agent
+from edge_or_noise.__main__ import main
+from edge_or_noise.rules import DIRECTIONS, SIGNAL_TYPES, STOP_TYPES, TARGET_TYPES, load_rule, normalize, rule_hash
+from edge_or_noise.trials import TrialLog
+
+H3_IDEA = "At noon, trade in the direction of the move since the 09:30 open, and get out at 15:59."
+H3_HASH = "9b2b3acec1578714b32dccc56fbf9d19e9cedf904a02fdf0934bfaa1bcb1505d"
+
+
+def _reply(text, stop_reason="end_turn"):
+    return SimpleNamespace(
+        stop_reason=stop_reason, content=[SimpleNamespace(type="text", text=text)], _request_id="req_test"
+    )
+
+
+def _translation(rule=None, expressible=True, differences=()):
+    """What the model returns: every field present, null when unused (as the schema requires)."""
+    out = {"expressible": expressible, "differences_from_idea": list(differences), "rule": None}
+    if rule is not None:
+        stop = {"type": "none", "points": None, "fraction": None, "lookback_days": None, **rule["exit"]["stop"]}
+        target = {"type": "none", "r": None, **rule["exit"]["target"]}
+        out["rule"] = {
+            "meta": {"name": rule["meta"]["name"], "hypothesis": rule["meta"]["hypothesis"]},
+            "signal": dict(rule["signal"]),
+            "exit": {"time": rule["exit"]["time"], "stop": stop, "target": target},
+        }
+    return _reply(json.dumps(out))
+
+
+class FakeClient:
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.requests = []
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
+
+    def _create(self, **kwargs):
+        self.requests.append(kwargs)
+        r = self.replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+
+@pytest.fixture
+def h3():
+    rule, h = load_rule("examples/rules/midday_continuation.toml")
+    return rule, h
+
+
+# ------------------------------------------------------------------ guards on the rule format
+def test_h3_hash_is_pinned(h3):
+    """Any new default in rules.py would change this hash and silently unlock H3 in a live trial log."""
+    assert h3[1] == H3_HASH
+
+
+def test_output_schema_matches_the_rule_format():
+    every_field = set().union(*SIGNAL_TYPES.values(), *STOP_TYPES.values(), *TARGET_TYPES.values())
+    assert every_field <= set(agent.FIELD_TYPES)
+    schema = agent.output_schema()
+    rule = schema["properties"]["rule"]["properties"]
+    assert rule["signal"]["properties"]["type"]["enum"] == sorted(SIGNAL_TYPES)
+    assert rule["signal"]["properties"]["direction"]["enum"] == sorted(DIRECTIONS)
+    assert rule["exit"]["properties"]["stop"]["properties"]["type"]["enum"] == sorted(STOP_TYPES)
+    assert rule["exit"]["properties"]["target"]["properties"]["type"]["enum"] == sorted(TARGET_TYPES)
+
+    def closed(node):
+        if isinstance(node, dict):
+            if node.get("type") == "object":
+                assert node["additionalProperties"] is False
+                assert set(node["required"]) == set(node["properties"])
+            for v in node.values():
+                closed(v)
+
+    closed(schema)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"signal": {"type": "direction_since", "anchor_time": "09:30", "entry_time": "12:00"}},
+        {
+            "meta": {"name": 'quote "test"', "hypothesis": "back\\slash, é"},
+            "signal": {"type": "direction_since", "anchor_time": "10:00", "entry_time": "11:00", "direction": "short"},
+            "exit": {
+                "time": "15:00",
+                "stop": {"type": "points", "points": 12.5},
+                "target": {"type": "r_multiple", "r": 2},
+            },
+        },
+        {
+            "signal": {"type": "direction_since", "anchor_time": "09:30", "entry_time": "13:00"},
+            "exit": {"stop": {"type": "anchor"}},
+        },
+    ],
+)
+def test_rule_files_round_trip(tmp_path, raw):
+    rule = normalize(raw)
+    path = agent.write_rule(rule, tmp_path, idea="line one\nline two")
+    assert load_rule(path) == (rule, rule_hash(rule))
+
+
+def test_rule_file_name_cant_escape_the_directory(tmp_path):
+    rule = normalize(
+        {
+            "meta": {"name": r"../../outside\evil:name"},
+            "signal": {"type": "direction_since", "anchor_time": "09:30", "entry_time": "12:00"},
+        }
+    )
+    path = agent.write_rule(rule, tmp_path / "rules")
+    assert path.parent == tmp_path / "rules"
+    assert path.name.startswith("outside-evil-name-")
+
+
+def test_provenance_doesnt_change_the_hash(tmp_path, h3):
+    rule, h = h3
+    log = TrialLog(tmp_path / "t.jsonl")
+    entry = log.lock(rule, h, provenance={"idea": "x"})
+    assert entry["rule_hash"] == h and entry["payload"]["provenance"] == {"idea": "x"}
+    plain = TrialLog(tmp_path / "u.jsonl").lock(rule, h)
+    assert plain["payload"] == {"rule": rule}  # no provenance key unless given
+
+
+# ------------------------------------------------------------------ translate
+def test_translate_h3_gives_the_hand_written_rule(h3):
+    rule, _ = h3
+    client = FakeClient(_translation(rule))
+    tr = agent.translate(H3_IDEA, client=client)
+    assert tr.expressible and tr.attempts == 1
+    strip = lambda r: {k: v for k, v in r.items() if k != "meta"}  # noqa: E731
+    assert strip(tr.rule) == strip(rule)
+    assert tr.rule["meta"]["author"] == "agent"
+    assert tr.provenance()["idea"] == H3_IDEA
+
+
+def test_translate_request_holds_only_the_idea(h3):
+    client = FakeClient(_translation(h3[0]))
+    agent.translate(H3_IDEA, client=client)
+    (req,) = client.requests
+    assert req["model"] == agent.MODEL
+    assert req["messages"] == [{"role": "user", "content": f"Idea:\n{H3_IDEA}"}]
+    assert req["output_config"]["format"]["type"] == "json_schema"
+    assert req["fallbacks"] == "default" and req["betas"] == ["server-side-fallback-2026-07-01"]
+    assert "thinking" not in req  # can't be disabled on this model; effort is the control
+    blob = json.dumps(req, default=str).lower()
+    for word in ("summary", "baseline", "discovery", "confirmation", "parquet"):
+        assert word not in blob
+
+
+def test_translate_retries_an_invalid_rule(h3):
+    bad = json.loads(_translation(h3[0]).content[0].text)
+    bad["rule"]["signal"]["anchor_time"] = "13:00"  # after the entry time
+    client = FakeClient(_reply(json.dumps(bad)), _translation(h3[0]))
+    tr = agent.translate(H3_IDEA, client=client)
+    assert tr.expressible and tr.attempts == 2
+    feedback = client.requests[1]["messages"][-1]["content"]
+    assert "anchor_time must be before" in feedback
+
+
+def test_translate_gives_up_after_max_attempts(h3):
+    bad = json.loads(_translation(h3[0]).content[0].text)
+    bad["rule"]["exit"]["time"] = "25:00"
+    client = FakeClient(*[_reply(json.dumps(bad))] * agent.MAX_ATTEMPTS)
+    with pytest.raises(agent.AgentError, match="no valid rule"):
+        agent.translate(H3_IDEA, client=client)
+    assert len(client.requests) == agent.MAX_ATTEMPTS
+
+
+@pytest.mark.parametrize(("stop_reason", "message"), [("refusal", "declined"), ("max_tokens", "cut off")])
+def test_translate_stops_on_bad_stop_reasons(stop_reason, message):
+    with pytest.raises(agent.AgentError, match=message):
+        agent.translate(H3_IDEA, client=FakeClient(_reply("", stop_reason)))
+
+
+def test_api_errors_become_agent_errors():
+    err = anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+    with pytest.raises(agent.AgentError, match="couldn't reach the API"):
+        agent.translate(H3_IDEA, client=FakeClient(err))
+
+
+# ------------------------------------------------------------------ the idea command
+def _project(tmp_path):
+    cfg_path, rule_path = write_project(tmp_path, make_rth_days(n_days=300))
+    rule, _ = load_rule(rule_path)
+    return cfg_path, rule
+
+
+def _lock_entries(tmp_path):
+    return [e for e in TrialLog(tmp_path / "trials.jsonl").entries() if e["kind"] == "lock"]
+
+
+def test_idea_command_full_flow(tmp_path, capsys):
+    cfg_path, rule = _project(tmp_path)
+    client = FakeClient(
+        _translation(rule, differences=["exit at 15:59 chosen for 'the close'"]), _reply("Nothing here.")
+    )
+    argv = ["idea", H3_IDEA, "--yes", "--config", str(cfg_path), "--rules-dir", str(tmp_path / "rules")]
+    assert main(argv, client=client) == 0
+    out = capsys.readouterr().out
+    assert "Verdict (decided by code): FAIL" in out
+    assert "Commentary (from the model, not a verdict):\nNothing here." in out
+    assert "exit at 15:59 chosen" in out
+
+    (lock,) = _lock_entries(tmp_path)
+    assert lock["payload"]["provenance"]["idea"] == H3_IDEA
+    kinds = [e["kind"] for e in TrialLog(tmp_path / "trials.jsonl").entries()]
+    assert "discovery" in kinds and "confirmation" not in kinds
+
+    body = json.loads(client.requests[1]["messages"][0]["content"])
+    assert set(body) == {"rule", "verdict", "discovery"}
+    assert body["discovery"]["window"] == ["2020-01-01", "2020-12-31"]  # the discovery window only
+
+
+def test_idea_command_asks_before_locking(tmp_path, monkeypatch, capsys):
+    cfg_path, rule = _project(tmp_path)
+    monkeypatch.setattr("builtins.input", lambda _: "n")
+    argv = ["idea", H3_IDEA, "--config", str(cfg_path), "--rules-dir", str(tmp_path / "rules")]
+    assert main(argv, client=FakeClient(_translation(rule))) == 0
+    assert "Not locked" in capsys.readouterr().out
+    assert _lock_entries(tmp_path) == []
+    assert len(list((tmp_path / "rules").glob("*.toml"))) == 1
+
+
+def test_idea_command_refuses_what_it_cant_express(tmp_path, capsys):
+    cfg_path, _ = _project(tmp_path)
+    client = FakeClient(_translation(expressible=False, differences=["needs the prior day's close"]))
+    argv = ["idea", "Fade gaps over 0.3%", "--yes", "--config", str(cfg_path), "--rules-dir", str(tmp_path / "rules")]
+    assert main(argv, client=client) == 3
+    assert "needs the prior day's close" in capsys.readouterr().out
+    assert _lock_entries(tmp_path) == []
+    assert not (tmp_path / "rules").exists()
+
+
+def test_idea_command_reports_agent_errors(tmp_path, capsys):
+    cfg_path, _ = _project(tmp_path)
+    argv = ["idea", H3_IDEA, "--yes", "--config", str(cfg_path), "--rules-dir", str(tmp_path / "rules")]
+    assert main(argv, client=FakeClient(_reply("", "refusal"))) == 2
+    assert "agent error: the model declined" in capsys.readouterr().err
+    assert _lock_entries(tmp_path) == []
+
+
+def test_idea_command_needs_text(tmp_path, capsys):
+    cfg_path, _ = _project(tmp_path)
+    with pytest.raises(SystemExit):
+        main(["idea", "  ", "--config", str(cfg_path)])
+    assert "idea needs the idea text" in capsys.readouterr().err
+
+
+def _status_error(cls, code):
+    req = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    return cls(f"status {code}", response=httpx2.Response(code, request=req), body=None)
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (_status_error(anthropic.AuthenticationError, 401), "rejected the credentials"),
+        (_status_error(anthropic.RateLimitError, 429), "rate limited"),
+        (_status_error(anthropic.InternalServerError, 500), "API error 500"),
+    ],
+    ids=["auth", "rate-limit", "server"],
+)
+def test_api_status_errors_become_agent_errors(error, message):
+    with pytest.raises(agent.AgentError, match=message):
+        agent.translate(H3_IDEA, client=FakeClient(error))
+
+
+def test_other_exceptions_are_not_hidden():
+    with pytest.raises(ZeroDivisionError):
+        agent.translate(H3_IDEA, client=FakeClient(ZeroDivisionError("bug")))
+
+
+def test_invalid_json_is_an_agent_error():
+    with pytest.raises(agent.AgentError, match="valid JSON"):
+        agent.translate(H3_IDEA, client=FakeClient(_reply("not json")))

@@ -13,7 +13,7 @@
 | `baselines.py` | Always-long at the same times and distances, and the same trades on random other days | Same as the engine |
 | `runner.py` | `discover()` and `confirm()`: the only entry points that touch data | Only through `confirm()`, gated (below) |
 | `report.py` | Write the markdown report from the trial log | Reads logged summaries only |
-| `agent/` | LLM layer (v0.2): idea → rule file, and commentary on reports | **Never**, and never sees confirmation results |
+| `agent.py` | LLM layer (v0.2): idea → rule file, and commentary on one discovery run | **Never**, and never sees confirmation results. No tools: two single requests whose inputs are fixed by code |
 
 ## The no-cheat contract, as code
 
