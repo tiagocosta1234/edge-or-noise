@@ -4,6 +4,7 @@
 
 | Module | Job | Can it see confirmation data? |
 |---|---|---|
+| `validate.py` | Check bars before use: integrity, tick grid, coverage, gaps, roll jumps (against a reference), agreement with a second feed | n/a: it runs before the split |
 | `data.py` | Load 1-minute OHLCV bars, convert to exchange time and split them into discovery and confirmation sets | It owns both sets and hands out only what it's asked for |
 | `rules.py` | Parse a rule file, validate it, and lock it (hash + timestamp) | No |
 | `runner.py` | Simulate a locked rule on bars: entries, stops, targets, time exits, costs | Only through `confirm()`, once per lock hash |
