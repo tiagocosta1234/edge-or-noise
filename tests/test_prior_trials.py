@@ -37,12 +37,14 @@ def test_zero_prior_trials_keeps_old_config_hashes(tmp_path):
     cfg = load_config(cfg_path)
     stats = asdict(cfg.stats)
     del stats["prior_trials"]
+    market = asdict(cfg.market)
+    del market["roll_calendar"]
     old_body = {
         "split": {
             "discovery": [d.isoformat() for d in cfg.split.discovery],
             "confirmation": [d.isoformat() for d in cfg.split.confirmation],
         },
-        "market": asdict(cfg.market),
+        "market": market,
         "stats": stats,
     }
     old = hashlib.sha256(json.dumps(old_body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()

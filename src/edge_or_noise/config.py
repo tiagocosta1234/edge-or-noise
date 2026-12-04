@@ -14,6 +14,9 @@ class ConfigError(ValueError):
     """edge.toml is missing, malformed or inconsistent."""
 
 
+ROLL_CALENDARS = {"", "none", "expiry_week"}
+
+
 @dataclass(frozen=True)
 class Market:
     symbol: str = "NQ"
@@ -23,6 +26,16 @@ class Market:
     tick_size: float = 0.25
     cost_points: float = 1.0
     min_rth_bars: int = 380
+    # How to find contract rolls in an unadjusted continuous series, for signals that compare prices across
+    # sessions: "expiry_week" skips Monday-Friday of the week of the third Friday of Mar/Jun/Sep/Dec,
+    # "none" skips nothing (adjusted data, or a deliberate choice). Unset refuses cross-session signals.
+    roll_calendar: str = ""
+
+    def __post_init__(self) -> None:
+        if self.roll_calendar not in ROLL_CALENDARS:
+            raise ConfigError(
+                f"market.roll_calendar must be one of {sorted(ROLL_CALENDARS)}, got {self.roll_calendar!r}"
+            )
 
 
 @dataclass(frozen=True)
@@ -74,8 +87,11 @@ def config_hash(cfg: Config) -> str:
         "market": asdict(cfg.market),
         "stats": asdict(cfg.stats),
     }
-    if cfg.stats.prior_trials == 0:  # added in 0.2.0; 0 is the old behaviour, so logs from 0.1.0 stay valid
+    # Settings added after 0.1.0 are left out while unset, so logs from 0.1.0 keep matching.
+    if cfg.stats.prior_trials == 0:
         del body["stats"]["prior_trials"]
+    if cfg.market.roll_calendar == "":
+        del body["market"]["roll_calendar"]
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 

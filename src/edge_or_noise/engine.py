@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from .data import Session, Sessions, _minutes
+from .rules import CROSS_SESSION_TYPES
 
 TRADE_COLUMNS = ["day", "side", "entry", "exit", "reason", "stop_dist", "target_dist", "pnl_pts", "bp", "R"]
 
@@ -59,14 +60,28 @@ def simulate_trade(
     }
 
 
-def _signal(rule: dict[str, Any], s: Session) -> tuple[int, float, float] | None:
-    """(side, entry price, anchor price) or None. Only ``direction_since`` exists in v0.1."""
+def _signal(rule: dict[str, Any], s: Session, prior_close: float | None = None) -> tuple[int, float, float] | None:
+    """(trade side, entry price, anchor price) or None. The anchor is what an ``anchor`` stop measures from."""
     sig = rule["signal"]
-    ia, ie = s.index_at(_minutes(sig["anchor_time"])), s.index_at(_minutes(sig["entry_time"]))
-    if ia is None or ie is None:
+    ie = s.index_at(_minutes(sig["entry_time"]))
+    if ie is None:
         return None
-    anchor, entry = float(s.open[ia]), float(s.open[ie])
-    side = int(np.sign(entry - anchor))
+    entry = float(s.open[ie])
+    if sig["type"] == "direction_since":
+        ia = s.index_at(_minutes(sig["anchor_time"]))
+        if ia is None:
+            return None
+        anchor = float(s.open[ia])
+        side = int(np.sign(entry - anchor))
+    else:  # direction_vs_prior_close
+        isg = s.index_at(_minutes(sig["signal_time"]))
+        if isg is None or prior_close is None or not np.isfinite(prior_close):
+            return None
+        anchor = prior_close
+        move = float(s.open[isg]) - anchor
+        if abs(move) < sig["min_move_pct"] / 100 * anchor:
+            return None
+        side = int(np.sign(move)) * (-1 if sig["fade"] else 1)
     if side == 0:
         return None
     if (sig["direction"] == "long" and side < 0) or (sig["direction"] == "short" and side > 0):
@@ -74,15 +89,24 @@ def _signal(rule: dict[str, Any], s: Session) -> tuple[int, float, float] | None
     return side, entry, anchor
 
 
-def run_rule(rule: dict[str, Any], sessions: Sessions, start: date, end: date, cost: float) -> pd.DataFrame:
-    """All trades the rule takes on complete sessions within [start, end]."""
+def run_rule(
+    rule: dict[str, Any], sessions: Sessions, start: date, end: date, cost: float, skip: set[date] | None = None
+) -> pd.DataFrame:
+    """All trades the rule takes on complete sessions within [start, end], except days in ``skip``."""
+    cross = rule["signal"]["type"] in CROSS_SESSION_TYPES
+    if cross and skip is None:
+        raise ValueError(f"{rule['signal']['type']} compares prices across sessions: pass the roll days to skip")
+    skip = skip or set()
     stop, target = rule["exit"]["stop"], rule["exit"]["target"]
     entry_min, exit_min = _minutes(rule["signal"]["entry_time"]), _minutes(rule["exit"]["time"])
     avg_range = sessions.avg_range(stop["lookback_days"]) if stop["type"] == "range_fraction" else None
     rows = []
     for d in sessions.tradable(start, end):
+        if d in skip:
+            continue
         s = sessions[d]
-        sig = _signal(rule, s)
+        pc = float(sessions.prior_close.get(d, np.nan)) if cross else None
+        sig = _signal(rule, s, pc)
         if sig is None:
             continue
         side, entry, anchor = sig

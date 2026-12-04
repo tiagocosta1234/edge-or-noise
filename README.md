@@ -12,7 +12,7 @@ Give it a trading idea in plain English. It turns the idea into exact rules, tes
 
 Lots of people are building AI agents that "find profitable strategies". Almost all of them overfit. An LLM that may keep tweaking until the backtest looks good will always find a winner. This project is built so the agent **can't do that**.
 
-> Status: **v0.1, with the v0.2 agent on `main`.** The data validator, the honest runner and the agent loop work. The agent can only express ideas the rule language covers, which is one signal type so far. See the [roadmap](#roadmap).
+> Status: **v0.1, with the v0.2 agent on `main`.** The data validator, the honest runner and the agent loop work. The agent can only express ideas the rule language covers: two signal types so far. See the [roadmap](#roadmap).
 
 ## The no-cheat rules
 
@@ -65,10 +65,10 @@ What the runner enforces:
 - **Confirmation is gated and runs once.** It needs a discovery pass under the current bar, from the current engine version on the same data. A rule that passed when it was locked can fail later, as more trials raise the bar. Each rule gets one run, ever, and the report shows how many times the held-back data has been used.
 - **The log is tamper-evident.** It's append-only and hash-chained, so edits, reordering and deletions are detected, except entries removed from the end. For that, record the entry count and latest hash shown in every report somewhere else. Every run also records the engine version and a fingerprint of the data file.
 
-**Proof it's correct:** run on 7 years of real NQ data, the engine reproduces the original hand-run study of the midday-continuation idea trade for trade:
-- 1,676 trades, with identical days and sides
-- discovery: +0.0575R, t 1.35
-- the runner then **refused** confirmation, because 1.35 is below the bar of 1.96
+**Proof it's correct:** run on 7 years of real NQ data, the engine reproduces the original hand-run studies:
+- **Midday continuation (H3), trade for trade:** 1,676 trades with identical days and sides; discovery +0.0575R at t 1.35. The runner then **refused** confirmation, because 1.35 is below the bar.
+- **Gap fade (H1) and afternoon momentum (H2):** the same verdicts, with every differing day explained. The hand-run script took the previous *traded* day's close, so after a half-day it used a close from two days earlier; the engine uses the real prior close. The test checks that no difference has any other cause.
+- **Contract rolls are handled, not ignored.** Signals that use the prior close refuse to run until `edge.toml` says how to find roll days, and every run records the days it skipped.
 
 ## The agent (v0.2, on `main`)
 

@@ -9,7 +9,7 @@ discovery window.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +38,23 @@ def fingerprint(path: str | Path) -> dict[str, Any]:
     p = Path(path)
     st = p.stat()
     return {"path": p.name, "bytes": st.st_size, "mtime": int(st.st_mtime)}
+
+
+def third_friday(year: int, month: int) -> date:
+    first = date(year, month, 1)
+    return first + timedelta(days=(4 - first.weekday()) % 7 + 14)
+
+
+def in_expiry_week(d: date, months: tuple[int, ...] = (3, 6, 9, 12)) -> bool:
+    """Monday to Friday of the week of the third Friday of a quarterly expiry month.
+
+    Checked on NQ against a roll-free cash-index reference: all 8 contract switches it could see
+    (Dec 2022 to Sep 2026) fell on the Monday, Tuesday or Wednesday of that week.
+    """
+    if d.month not in months:
+        return False
+    f = third_friday(d.year, d.month)
+    return f - timedelta(days=4) <= d <= f
 
 
 @dataclass
@@ -84,6 +101,10 @@ class Sessions:
         self.days = days
         self.n_bars = pd.Series({d: len(self._sessions[d].tod) for d in days}, dtype=int)
         self.range = pd.Series({d: float(self._sessions[d].high.max() - self._sessions[d].low.min()) for d in days})
+        # Close of the last regular-hours bar of the previous session (any session with RTH bars, half-days
+        # included), so it is the real prior close even when that session isn't traded.
+        last = pd.Series({d: float(self._sessions[d].close[-1]) for d in days}, dtype=float)
+        self.prior_close = last.shift(1)
 
     def __getitem__(self, d: date) -> Session:
         return self._sessions[d]
@@ -93,6 +114,14 @@ class Sessions:
         return [
             d for d in self.days if start <= d <= end and d.weekday() < 5 and self.n_bars[d] >= self.market.min_rth_bars
         ]
+
+    def roll_days(self, calendar: str) -> set[date]:
+        """Sessions whose move from the prior close may include a contract roll, under ``calendar``."""
+        if calendar == "none":
+            return set()
+        if calendar == "expiry_week":
+            return {d for d in self.days if in_expiry_week(d)}
+        raise ValueError(f"unknown roll calendar {calendar!r}")
 
     def avg_range(self, lookback: int) -> pd.Series:
         """Mean RTH range over the previous ``lookback`` sessions (all sessions, half-days included)."""
