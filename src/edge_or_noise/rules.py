@@ -112,7 +112,10 @@ def rule_hash(rule: dict[str, Any]) -> str:
 
 
 def load_rule(path: str | Path) -> tuple[dict[str, Any], str]:
-    raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+    try:
+        raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise RuleError(f"{path}: not valid TOML ({e})") from e
     rule = normalize(raw)
     return rule, rule_hash(rule)
 
