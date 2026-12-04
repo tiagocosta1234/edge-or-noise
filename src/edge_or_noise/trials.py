@@ -1,9 +1,11 @@
 """Append-only, hash-chained trial log (JSON lines).
 
 Every lock and every run is an entry. Each entry stores the hash of the previous one, so
-editing, deleting or reordering entries is detectable with ``verify()``.
+editing, reordering or deleting entries is detectable with ``verify()``. The exception is
+deleting entries from the *end*: catching that needs an external anchor, i.e. the count and
+latest hash from ``head()`` recorded somewhere else (a commit, a public post).
 
-Entry kinds: ``lock``, ``discovery``, ``confirmation``, ``reconfirmation``.
+Entry kinds: ``init`` (pins the log to a config hash), ``lock``, ``discovery``, ``confirmation``.
 """
 from __future__ import annotations
 
@@ -47,6 +49,26 @@ class TrialLog:
             if _entry_hash(e) != e.get("entry_hash"):
                 raise LogError(f"entry {i}: contents were edited")
             prev = e["entry_hash"]
+
+    def config_hash(self) -> str | None:
+        init = self.of_kind("init")
+        return init[0]["payload"]["config_hash"] if init else None
+
+    def pin_config(self, config_hash: str) -> None:
+        """Pin a new log to a config, or refuse if the log belongs to a different config."""
+        current = self.config_hash()
+        if current is None:
+            if self.entries():
+                raise LogError("log has entries but no init entry; start a new log")
+            self.append("init", "", {"config_hash": config_hash})
+        elif current != config_hash:
+            raise LogError("edge.toml changed since this log was started (split, market or stats settings). "
+                           "Results under different settings aren't comparable: restore the settings or start a new log.")
+
+    def head(self) -> tuple[int, str]:
+        """(entry count, latest entry hash). Publish or commit these to make a truncated tail detectable."""
+        e = self.entries()
+        return len(e), (e[-1]["entry_hash"] if e else GENESIS)
 
     def of_kind(self, kind: str, rule_hash: str | None = None) -> list[dict]:
         return [e for e in self.entries() if e["kind"] == kind and (rule_hash is None or e["rule_hash"] == rule_hash)]

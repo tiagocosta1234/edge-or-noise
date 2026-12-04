@@ -7,7 +7,7 @@ import sys
 from .config import load_config
 from .report import build_report
 from .rules import load_rule
-from .runner import Refused, confirm, discover
+from .runner import Refused, confirm, discover, open_log
 from .trials import TrialLog
 
 
@@ -24,6 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if a.command == "lock":
             rule, h = load_rule(a.rule)
+            log = open_log(cfg)
             log.lock(rule, h)
             print(f"locked {h[:12]} ({rule['meta']['name']}). Trials now: {log.n_trials()}")
         elif a.command in ("discover", "confirm"):

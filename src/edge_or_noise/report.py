@@ -1,7 +1,7 @@
 """Write the markdown report from the trial log. Numbers come only from logged run summaries."""
 from __future__ import annotations
 
-from .config import Config
+from .config import Config, config_hash
 from .runner import discovery_verdict
 from .trials import LogError, TrialLog
 
@@ -20,9 +20,19 @@ def build_report(cfg: Config) -> str:
     except LogError as e:
         integrity = f"**BROKEN: {e}**"
     bar = log.bar(cfg.stats.alpha)
+    count, head = log.head()
+    pinned = log.config_hash()
+    if pinned is None:
+        cfg_line = "not pinned yet (no runs)"
+    elif pinned == config_hash(cfg):
+        cfg_line = f"matches the log (`{pinned[:12]}`)"
+    else:
+        cfg_line = "**DIFFERENT from the one this log was started with: results below used other settings**"
     lines = [
         "# edge-or-noise report", "",
-        f"- Trial log: {integrity}",
+        f"- Trial log: {integrity}; {count} entries; latest hash `{head[:16]}` "
+        "(record these elsewhere to make a truncated log detectable)",
+        f"- Config (split, market, stats): {cfg_line}",
         f"- Trials locked: **{log.n_trials()}**. Significance bar now: **t ≥ {bar:.2f}** "
         f"(two-sided, alpha {cfg.stats.alpha}, Bonferroni over all trials)",
         f"- Held-back data used: **{log.confirmations_served()}** confirmation run(s)",
@@ -41,7 +51,8 @@ def build_report(cfg: Config) -> str:
         p = disc[-1]["payload"]
         unit = p["metric"]
         ok, why = discovery_verdict(log, h, cfg)
-        lines += [f"**Discovery** ({p['window'][0]} → {p['window'][1]}, metric {unit}, engine {p['engine']})", "",
+        dirty = " **(uncommitted engine code)**" if p["engine"].endswith("-dirty") else ""
+        lines += [f"**Discovery** ({p['window'][0]} → {p['window'][1]}, metric {unit}, engine {p['engine']}{dirty})", "",
                   f"- Net: {_fmt(p['summary'], unit)}",
                   f"- Gross (before costs): {_fmt(p['gross_summary'], unit)}",
                   f"- Always-long baseline: {_fmt(p['baselines']['always_long'], unit)}",

@@ -11,7 +11,8 @@ from edge_or_noise.data import Session, load_bars
 from edge_or_noise.engine import simulate_trade
 from edge_or_noise.report import build_report
 from edge_or_noise.rules import RuleError, load_rule, normalize, rule_hash
-from edge_or_noise.runner import Refused, confirm, discover
+from edge_or_noise import runner
+from edge_or_noise.runner import Refused, confirm, discover, open_log
 from edge_or_noise.trials import LogError, TrialLog
 
 BASE = {"signal": {"type": "direction_since", "anchor_time": "09:30", "entry_time": "12:00"}}
@@ -41,6 +42,8 @@ def test_any_change_changes_hash():
     {"signal": {**BASE["signal"], "anchor_time": "13:00"}},
     {"signal": {**BASE["signal"], "type": "magic"}},
     {**BASE, "exit": {"stop": {"type": "points"}}},
+    {**BASE, "exit": {"stopp": {"type": "points", "points": 10}}},
+    {**BASE, "meta": {"nmae": "typo"}},
 ])
 def test_invalid_rules_rejected(bad):
     with pytest.raises(RuleError):
@@ -130,7 +133,7 @@ def test_no_edge_fails_and_confirmation_refused(tmp_path):
     cfg_path, rule_path = write_project(tmp_path, make_rth_days(n_days=520, edge=0.0, seed=3))
     cfg = load_config(cfg_path)
     rule, h = load_rule(rule_path)
-    TrialLog(cfg.trial_log).lock(rule, h)
+    open_log(cfg).lock(rule, h)
     res = discover(rule_path, cfg)
     assert res.entry["payload"]["metric"] == "bp"
     with pytest.raises(Refused, match="doesn't pass"):
@@ -142,7 +145,7 @@ def test_planted_edge_passes_and_confirms_once(tmp_path):
     cfg_path, rule_path = write_project(tmp_path, make_rth_days(n_days=520, edge=0.6, seed=1))
     cfg = load_config(cfg_path)
     rule, h = load_rule(rule_path)
-    TrialLog(cfg.trial_log).lock(rule, h)
+    open_log(cfg).lock(rule, h)
     d = discover(rule_path, cfg)
     assert d.entry["payload"]["summary"]["t"] > 5
     c = confirm(rule_path, cfg)
@@ -161,7 +164,7 @@ def test_more_trials_can_flip_a_pass_and_block_confirmation(tmp_path):
     cfg_path, rule_path = write_project(tmp_path, make_rth_days(n_days=520, edge=0.025, seed=1))
     cfg = load_config(cfg_path)
     rule, h = load_rule(rule_path)
-    log = TrialLog(cfg.trial_log)
+    log = open_log(cfg)
     log.lock(rule, h)
     t = discover(rule_path, cfg).entry["payload"]["summary"]["t"]
     assert 1.96 < t < 4, t  # passes on its own...
@@ -174,3 +177,44 @@ def test_more_trials_can_flip_a_pass_and_block_confirmation(tmp_path):
         assert n < 5000
     with pytest.raises(Refused, match="below the bar"):
         confirm(rule_path, cfg)
+
+
+def test_editing_config_after_lock_is_refused(tmp_path):
+    cfg_path, rule_path = write_project(tmp_path, make_rth_days(n_days=300))
+    rule, h = load_rule(rule_path)
+    open_log(load_config(cfg_path)).lock(rule, h)
+    text = cfg_path.read_text().replace('discovery = ["2020-01-01", "2020-12-31"]', 'discovery = ["2020-01-01", "2021-12-31"]')
+    cfg_path.write_text(text.replace('confirmation = ["2021-01-01", "2021-12-31"]',
+                                     'confirmation = ["2022-01-01", "2022-12-31"]'))
+    with pytest.raises(Refused, match="edge.toml changed"):
+        discover(rule_path, load_config(cfg_path))
+
+
+def test_lowering_alpha_after_lock_is_refused(tmp_path):
+    cfg_path, rule_path = write_project(tmp_path, make_rth_days(n_days=300))
+    rule, h = load_rule(rule_path)
+    open_log(load_config(cfg_path)).lock(rule, h)
+    cfg_path.write_text(cfg_path.read_text().replace("[stats]", "[stats]\nalpha = 0.5"))
+    with pytest.raises(Refused, match="edge.toml changed"):
+        discover(rule_path, load_config(cfg_path))
+
+
+def test_confirm_needs_discovery_on_current_engine(tmp_path, monkeypatch):
+    cfg_path, rule_path = write_project(tmp_path, make_rth_days(n_days=520, edge=0.6, seed=1))
+    cfg = load_config(cfg_path)
+    rule, h = load_rule(rule_path)
+    open_log(cfg).lock(rule, h)
+    discover(rule_path, cfg)
+    monkeypatch.setattr(runner, "engine_version", lambda: "some-other-engine")
+    with pytest.raises(Refused, match="engine"):
+        confirm(rule_path, cfg)
+
+
+def test_report_shows_log_anchor(tmp_path):
+    cfg_path, rule_path = write_project(tmp_path, make_rth_days(n_days=300))
+    cfg = load_config(cfg_path)
+    rule, h = load_rule(rule_path)
+    log = open_log(cfg)
+    log.lock(rule, h)
+    count, head = log.head()
+    assert count == 2 and f"`{head[:16]}`" in build_report(cfg)
