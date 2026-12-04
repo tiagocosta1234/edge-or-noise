@@ -1,0 +1,1 @@
+Trade a breakout of the first 15 minutes' range: long above the high, short below the low, only when ADX shows a trend and price is on the same side of the 50 EMA.

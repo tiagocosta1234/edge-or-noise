@@ -1,0 +1,1 @@
+If the 10:00 price is above yesterday's close, buy at 15:30; if below, sell. Exit at 15:59.
