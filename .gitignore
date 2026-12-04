@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+build/
+dist/
+
+# Market data is licensed: never commit it
+data/
+*.parquet
+*.dbn
+*.dbn.zst
+
+# Run outputs and secrets
+runs/
+results/
+.env
