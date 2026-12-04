@@ -6,7 +6,7 @@ Give it a trading idea in plain English. It turns the idea into exact rules, tes
 
 Lots of people are building AI agents that "find profitable strategies". Almost all of them overfit. An LLM that may keep tweaking until the backtest looks good will always find a winner. This project is built so the agent **can't do that**.
 
-> Status: **v0.0, design stage.** Nothing runs yet. See the [roadmap](#roadmap).
+> Status: **v0.0, early build.** The data validator works; the runner and agent are next. See the [roadmap](#roadmap).
 
 ## The no-cheat rules
 
@@ -49,8 +49,33 @@ It started as a night of manual research on NQ futures (1-minute bars, 2019–20
 
 None passed. The one that came closest looked good on 2019–2023 and faded on 2024–2026. Doing that by hand was slow, and keeping it honest took real discipline. This project automates both.
 
+## Data validator (works now)
+
+Before any idea is tested, the data has to pass inspection. Bad data gives confident-looking garbage results.
+
+```
+python -m edge_or_noise.validate bars.parquet --tick 0.25
+python -m edge_or_noise.validate bars.parquet --tick 0.25 --reference cash_index.parquet --other-feed broker.parquet
+```
+
+It checks:
+- schema, missing values, duplicates, ordering and impossible OHLC bars
+- prices off the tick grid
+- regular-hours coverage and short sessions
+- unexpected gaps outside the daily halt and weekends
+- the largest moves, to check against the news
+
+With a roll-free reference (e.g. the cash index), it also finds contract-roll jumps in an unadjusted continuous futures series. Those silently corrupt any idea that compares one day's close with the next day's open. Given a second feed of the same contract, it checks that the two agree.
+
+On 7 years of real NQ 1-minute data, it found:
+- 5 quarterly roll jumps of about 1%
+- 8 unexpected data gaps
+- 66 bad prints off the tick grid
+- 94% agreement within 4 ticks with an independent broker feed, with no systematic offset
+
 ## Roadmap
 
+- **v0.0: data validator.** ✅
 - **v0.1: honest runner.** Locked rule files, a 1-minute bar simulator with costs, the discovery/confirmation split, baselines, a trial log and a generated markdown report. No AI yet.
 - **v0.2: agent in the loop.** Plain-English idea → rule file → run → report. The demo: rerun the six ideas from the original research and reach the same verdicts.
 - **v0.3: idea generation.** The agent proposes new ideas from what failed before, with a memory of past results.
