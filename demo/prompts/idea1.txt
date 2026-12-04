@@ -1,0 +1,1 @@
+Mark the high and low of the first 30 minutes after the 09:30 open. If a 10-minute candle closes below the opening-range low, wait for a pullback to the 20 EMA on the 2-minute chart and go short. Stop above the opening range, exit by the close.

@@ -1,0 +1,1 @@
+When NQ opens at least 0.3% away from yesterday's close, fade the gap at the 09:30 open. Target yesterday's close, stop the same distance on the other side, otherwise exit at 15:59.
