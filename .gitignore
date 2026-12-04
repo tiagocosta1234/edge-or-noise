@@ -27,3 +27,6 @@ coverage.xml
 htmlcov/
 .mypy_cache/
 .ruff_cache/
+
+# Retired local trial logs
+archive/
