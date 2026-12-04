@@ -6,12 +6,12 @@ import pandas as pd
 import pytest
 
 from conftest import make_rth_days, write_project
+from edge_or_noise import runner
 from edge_or_noise.config import load_config
 from edge_or_noise.data import Session, load_bars
 from edge_or_noise.engine import simulate_trade
 from edge_or_noise.report import build_report
 from edge_or_noise.rules import RuleError, load_rule, normalize, rule_hash
-from edge_or_noise import runner
 from edge_or_noise.runner import Refused, confirm, discover, open_log
 from edge_or_noise.trials import LogError, TrialLog
 
@@ -35,16 +35,19 @@ def test_any_change_changes_hash():
     assert rule_hash(normalize(changed)) != rule_hash(normalize(BASE))
 
 
-@pytest.mark.parametrize("bad", [
-    {**BASE, "split": {"discovery": ["2019-01-01", "2026-01-01"]}},
-    {**BASE, "exit": {"target": {"type": "r_multiple", "r": 2}}},
-    {"signal": {**BASE["signal"], "entry_time": "9:30"}},
-    {"signal": {**BASE["signal"], "anchor_time": "13:00"}},
-    {"signal": {**BASE["signal"], "type": "magic"}},
-    {**BASE, "exit": {"stop": {"type": "points"}}},
-    {**BASE, "exit": {"stopp": {"type": "points", "points": 10}}},
-    {**BASE, "meta": {"nmae": "typo"}},
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {**BASE, "split": {"discovery": ["2019-01-01", "2026-01-01"]}},
+        {**BASE, "exit": {"target": {"type": "r_multiple", "r": 2}}},
+        {"signal": {**BASE["signal"], "entry_time": "9:30"}},
+        {"signal": {**BASE["signal"], "anchor_time": "13:00"}},
+        {"signal": {**BASE["signal"], "type": "magic"}},
+        {**BASE, "exit": {"stop": {"type": "points"}}},
+        {**BASE, "exit": {"stopp": {"type": "points", "points": 10}}},
+        {**BASE, "meta": {"nmae": "typo"}},
+    ],
+)
 def test_invalid_rules_rejected(bad):
     with pytest.raises(RuleError):
         normalize(bad)
@@ -87,9 +90,9 @@ def test_bar_rises_with_trials(tmp_path):
 
 
 # ---------------------------------------------------------------- engine
-def _session(o, h, l, c, start=720):
+def _session(o, h, lo, c, start=720):
     n = len(o)
-    return Session(date(2024, 1, 2), np.arange(start, start + n), *map(np.array, (o, h, l, c)))
+    return Session(date(2024, 1, 2), np.arange(start, start + n), *map(np.array, (o, h, lo, c)))
 
 
 def test_trade_stop_counts_first_when_bar_hits_both():
@@ -183,10 +186,13 @@ def test_editing_config_after_lock_is_refused(tmp_path):
     cfg_path, rule_path = write_project(tmp_path, make_rth_days(n_days=300))
     rule, h = load_rule(rule_path)
     open_log(load_config(cfg_path)).lock(rule, h)
-    text = cfg_path.read_text().replace('discovery = ["2020-01-01", "2020-12-31"]', 'discovery = ["2020-01-01", "2021-12-31"]')
-    cfg_path.write_text(text.replace('confirmation = ["2021-01-01", "2021-12-31"]',
-                                     'confirmation = ["2022-01-01", "2022-12-31"]'))
-    with pytest.raises(Refused, match="edge.toml changed"):
+    text = cfg_path.read_text().replace(
+        'discovery = ["2020-01-01", "2020-12-31"]', 'discovery = ["2020-01-01", "2021-12-31"]'
+    )
+    cfg_path.write_text(
+        text.replace('confirmation = ["2021-01-01", "2021-12-31"]', 'confirmation = ["2022-01-01", "2022-12-31"]')
+    )
+    with pytest.raises(Refused, match=r"edge\.toml changed"):
         discover(rule_path, load_config(cfg_path))
 
 
@@ -195,7 +201,7 @@ def test_lowering_alpha_after_lock_is_refused(tmp_path):
     rule, h = load_rule(rule_path)
     open_log(load_config(cfg_path)).lock(rule, h)
     cfg_path.write_text(cfg_path.read_text().replace("[stats]", "[stats]\nalpha = 0.5"))
-    with pytest.raises(Refused, match="edge.toml changed"):
+    with pytest.raises(Refused, match=r"edge\.toml changed"):
         discover(rule_path, load_config(cfg_path))
 
 

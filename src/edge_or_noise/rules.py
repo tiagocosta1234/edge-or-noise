@@ -3,6 +3,7 @@
 The hash covers the *normalized* rule (every default filled in, sorted JSON), so changing any
 field, or a default in this file, gives a new hash, and therefore a new trial.
 """
+
 from __future__ import annotations
 
 import copy
@@ -11,6 +12,7 @@ import json
 import re
 import tomllib
 from pathlib import Path
+from typing import Any
 
 RULE_FORMAT = 1
 SIGNAL_TYPES = {"direction_since": {"anchor_time", "entry_time"}}
@@ -30,7 +32,7 @@ class RuleError(ValueError):
     pass
 
 
-def _merge(defaults: dict, given: dict) -> dict:
+def _merge(defaults: dict[str, Any], given: dict[str, Any]) -> dict[str, Any]:
     out = copy.deepcopy(defaults)
     for k, v in given.items():
         if isinstance(v, dict) and isinstance(out.get(k), dict):
@@ -40,13 +42,13 @@ def _merge(defaults: dict, given: dict) -> dict:
     return out
 
 
-def _time(value, where: str) -> str:
+def _time(value: object, where: str) -> str:
     if not isinstance(value, str) or not _HHMM.match(value):
         raise RuleError(f"{where} must be a time like '09:30', got {value!r}")
     return value
 
 
-def _typed(block: dict, allowed: dict, where: str) -> dict:
+def _typed(block: dict[str, Any], allowed: dict[str, set[str]], where: str) -> dict[str, Any]:
     t = block.get("type")
     if t not in allowed:
         raise RuleError(f"{where}.type must be one of {sorted(allowed)}, got {t!r}")
@@ -57,7 +59,7 @@ def _typed(block: dict, allowed: dict, where: str) -> dict:
     return block
 
 
-def normalize(raw: dict) -> dict:
+def normalize(raw: dict[str, Any]) -> dict[str, Any]:
     """Fill in defaults and validate. Returns the canonical rule dict."""
     unknown = set(raw) - {"meta", "signal", "exit"}
     if unknown:
@@ -104,16 +106,16 @@ def normalize(raw: dict) -> dict:
     return rule
 
 
-def rule_hash(rule: dict) -> str:
+def rule_hash(rule: dict[str, Any]) -> str:
     canonical = json.dumps(rule, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def load_rule(path: str | Path) -> tuple[dict, str]:
+def load_rule(path: str | Path) -> tuple[dict[str, Any], str]:
     raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
     rule = normalize(raw)
     return rule, rule_hash(rule)
 
 
-def has_stop(rule: dict) -> bool:
-    return rule["exit"]["stop"]["type"] != "none"
+def has_stop(rule: dict[str, Any]) -> bool:
+    return bool(rule["exit"]["stop"]["type"] != "none")

@@ -23,16 +23,21 @@ def make_rth_days(start="2020-01-01", n_days=520, edge=0.0, seed=0) -> pd.DataFr
         open_ = np.r_[price, close[:-1]]
         high = np.maximum(open_, close) + rng.integers(0, 3, 390) * 0.25
         low = np.minimum(open_, close) - rng.integers(0, 3, 390) * 0.25
-        frames.append(pd.DataFrame({"ts": idx.tz_convert("UTC"), "open": open_, "high": high, "low": low,
-                                    "close": close, "volume": 100.0}))
+        frames.append(
+            pd.DataFrame(
+                {"ts": idx.tz_convert("UTC"), "open": open_, "high": high, "low": low, "close": close, "volume": 100.0}
+            )
+        )
         price = float(close[-1])
     return pd.concat(frames, ignore_index=True)
 
 
-def write_project(tmp_path, bars: pd.DataFrame, discovery=("2020-01-01", "2020-12-31"),
-                  confirmation=("2021-01-01", "2021-12-31")):
+def write_project(
+    tmp_path, bars: pd.DataFrame, discovery=("2020-01-01", "2020-12-31"), confirmation=("2021-01-01", "2021-12-31")
+):
     bars.to_parquet(tmp_path / "bars.parquet")
-    (tmp_path / "edge.toml").write_text(f"""
+    (tmp_path / "edge.toml").write_text(
+        f"""
 [data]
 path = "bars.parquet"
 [market]
@@ -42,8 +47,11 @@ discovery = ["{discovery[0]}", "{discovery[1]}"]
 confirmation = ["{confirmation[0]}", "{confirmation[1]}"]
 [stats]
 random_day_samples = 5
-""", encoding="utf-8")
-    (tmp_path / "rule.toml").write_text("""
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "rule.toml").write_text(
+        """
 [meta]
 name = "test-continuation"
 [signal]
@@ -52,7 +60,9 @@ anchor_time = "09:30"
 entry_time = "12:00"
 [exit]
 time = "15:59"
-""", encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
     return tmp_path / "edge.toml", tmp_path / "rule.toml"
 
 

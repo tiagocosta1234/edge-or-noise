@@ -5,11 +5,13 @@ Discovery can't see a single bar after its window, while confirmation gets every
 window as warm-up history for lookbacks. Only ``runner.confirm()`` asks for data past the
 discovery window.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -28,10 +30,11 @@ def load_bars(path: str | Path, market: Market, until: date) -> pd.DataFrame:
     df = pd.read_parquet(path) if path.suffix == ".parquet" else pd.read_csv(path)
     df["ts"] = pd.to_datetime(df["ts"], utc=True)
     local_date = df["ts"].dt.tz_convert(market.timezone).dt.date
-    return df[local_date <= until].reset_index(drop=True)
+    out: pd.DataFrame = df[local_date <= until].reset_index(drop=True)
+    return out
 
 
-def fingerprint(path: str | Path) -> dict:
+def fingerprint(path: str | Path) -> dict[str, Any]:
     p = Path(path)
     st = p.stat()
     return {"path": p.name, "bytes": st.st_size, "mtime": int(st.st_mtime)}
@@ -69,8 +72,14 @@ class Sessions:
         rth["day"] = local[mask].dt.date.to_numpy()
         self._sessions: dict[date, Session] = {}
         for d, g in rth.groupby("day", sort=True):
-            self._sessions[d] = Session(d, g["tod"].to_numpy(), g["open"].to_numpy(), g["high"].to_numpy(),
-                                        g["low"].to_numpy(), g["close"].to_numpy())
+            self._sessions[d] = Session(
+                d,
+                g["tod"].to_numpy(),
+                g["open"].to_numpy(),
+                g["high"].to_numpy(),
+                g["low"].to_numpy(),
+                g["close"].to_numpy(),
+            )
         days = list(self._sessions)
         self.days = days
         self.n_bars = pd.Series({d: len(self._sessions[d].tod) for d in days}, dtype=int)
@@ -81,8 +90,9 @@ class Sessions:
 
     def tradable(self, start: date, end: date) -> list[date]:
         """Complete weekday sessions inside [start, end]."""
-        return [d for d in self.days if start <= d <= end and d.weekday() < 5
-                and self.n_bars[d] >= self.market.min_rth_bars]
+        return [
+            d for d in self.days if start <= d <= end and d.weekday() < 5 and self.n_bars[d] >= self.market.min_rth_bars
+        ]
 
     def avg_range(self, lookback: int) -> pd.Series:
         """Mean RTH range over the previous ``lookback`` sessions (all sessions, half-days included)."""

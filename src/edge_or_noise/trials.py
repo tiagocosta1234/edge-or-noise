@@ -7,13 +7,15 @@ latest hash from ``head()`` recorded somewhere else (a commit, a public post).
 
 Entry kinds: ``init`` (pins the log to a config hash), ``lock``, ``discovery``, ``confirmation``.
 """
+
 from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from statistics import NormalDist
+from typing import Any
 
 GENESIS = "0" * 64
 
@@ -22,7 +24,7 @@ class LogError(RuntimeError):
     pass
 
 
-def _entry_hash(entry: dict) -> str:
+def _entry_hash(entry: dict[str, Any]) -> str:
     body = {k: v for k, v in entry.items() if k != "entry_hash"}
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -32,7 +34,7 @@ class TrialLog:
         self.path = Path(path)
 
     # ------------------------------------------------------------ reading
-    def entries(self) -> list[dict]:
+    def entries(self) -> list[dict[str, Any]]:
         if not self.path.exists():
             return []
         with self.path.open(encoding="utf-8") as f:
@@ -62,15 +64,17 @@ class TrialLog:
                 raise LogError("log has entries but no init entry; start a new log")
             self.append("init", "", {"config_hash": config_hash})
         elif current != config_hash:
-            raise LogError("edge.toml changed since this log was started (split, market or stats settings). "
-                           "Results under different settings aren't comparable: restore the settings or start a new log.")
+            raise LogError(
+                "edge.toml changed since this log was started (split, market or stats settings). "
+                "Results under different settings aren't comparable: restore the settings or start a new log."
+            )
 
     def head(self) -> tuple[int, str]:
         """(entry count, latest entry hash). Publish or commit these to make a truncated tail detectable."""
         e = self.entries()
         return len(e), (e[-1]["entry_hash"] if e else GENESIS)
 
-    def of_kind(self, kind: str, rule_hash: str | None = None) -> list[dict]:
+    def of_kind(self, kind: str, rule_hash: str | None = None) -> list[dict[str, Any]]:
         return [e for e in self.entries() if e["kind"] == kind and (rule_hash is None or e["rule_hash"] == rule_hash)]
 
     def is_locked(self, rule_hash: str) -> bool:
@@ -89,12 +93,12 @@ class TrialLog:
         return NormalDist().inv_cdf(1 - alpha / (2 * n))
 
     # ------------------------------------------------------------ writing
-    def append(self, kind: str, rule_hash: str, payload: dict) -> dict:
+    def append(self, kind: str, rule_hash: str, payload: dict[str, Any]) -> dict[str, Any]:
         self.verify()
         existing = self.entries()
         entry = {
             "seq": len(existing),
-            "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "time": datetime.now(UTC).isoformat(timespec="seconds"),
             "kind": kind,
             "rule_hash": rule_hash,
             "payload": payload,
@@ -106,7 +110,7 @@ class TrialLog:
             f.write(json.dumps(entry, sort_keys=True) + "\n")
         return entry
 
-    def lock(self, rule: dict, rule_hash: str) -> dict:
+    def lock(self, rule: dict[str, Any], rule_hash: str) -> dict[str, Any]:
         """Record a rule before any data is loaded. Locking the same rule twice is a no-op."""
         if self.is_locked(rule_hash):
             return self.of_kind("lock", rule_hash)[0]

@@ -20,3 +20,10 @@ results/
 .env
 edge.toml
 trials.jsonl
+
+# Tooling
+.coverage
+coverage.xml
+htmlcov/
+.mypy_cache/
+.ruff_cache/

@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to this project are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[semantic versioning](https://semver.org/spec/v2.0.0.html). Until 1.0, minor versions may break things.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-04
+
+### Added
+- The honest runner: `lock`, `discover`, `confirm`, `report` and `verify` commands.
+- Rule files with a closed schema. Unknown sections or keys are rejected, and each rule is identified
+  by the hash of its normalized form, so any edit is a new trial.
+- A hash-chained, append-only trial log, pinned to a hash of the split, market and stats settings.
+- Discovery loads bars only up to the end of the discovery window.
+- Confirmation is gated: it needs a discovery pass under the current Bonferroni bar, the same engine
+  version and the same data file, and it runs once per rule.
+- Baselines: always long, and the same trades on random days.
+- A 1-minute bar simulator with costs, stops, R-multiple targets and time exits.
+- A generated markdown report with per-year tables.
+- A test that reproduces the original hand-run H3 study trade for trade, when local data is present.
+- CI on Python 3.11 to 3.14 (Linux) and Windows: ruff, ruff format, strict mypy, and pytest with
+  coverage. Warnings fail the tests.
+- `py.typed`, so the package's type hints are visible to users.
+
+### Fixed
+- The command line now prints one clear error and exits with code 2 for an invalid rule, a missing
+  file, a bad `edge.toml` or a tampered trial log, instead of a Python traceback.
+
+## [0.0.1] - 2026-12-04
+
+### Added
+- The data validator: schema, integrity, tick grid, coverage, gaps, jumps, contract rolls, and
+  agreement with a second data source. Available as `python -m edge_or_noise.validate`.
+- Project skeleton, design document and rule format.
+
+[Unreleased]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.0.1...v0.1.0
+[0.0.1]: https://github.com/tiagocosta1234/edge-or-noise/releases/tag/v0.0.1
