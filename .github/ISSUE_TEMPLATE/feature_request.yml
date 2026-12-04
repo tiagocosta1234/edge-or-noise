@@ -1,0 +1,21 @@
+name: Feature request
+description: A new signal type, check, market or report.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What you'd like
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it's needed
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: No-cheat rules
+      options:
+        - label: This doesn't weaken any of the no-cheat rules in the README.
+          required: true

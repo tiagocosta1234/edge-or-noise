@@ -3,12 +3,14 @@
 - ``discover`` refuses rules that aren't locked, and loads bars only up to the end of the discovery window.
 - ``confirm`` refuses unless discovery passes under the *current* bar, and runs at most once per rule.
 """
+
 from __future__ import annotations
 
 import subprocess
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
@@ -32,7 +34,7 @@ class RunResult:
     kind: str
     rule_hash: str
     trades: pd.DataFrame
-    entry: dict
+    entry: dict[str, Any]
 
 
 def open_log(cfg: Config) -> TrialLog:
@@ -49,22 +51,35 @@ def open_log(cfg: Config) -> TrialLog:
 def engine_version() -> str:
     try:
         here = Path(__file__).resolve().parent
-        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=here, capture_output=True, text=True, check=True).stdout.strip()
-        dirty = subprocess.run(["git", "status", "--porcelain", "--", "."], cwd=here, capture_output=True, text=True).stdout.strip()
+        sha = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=here, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain", "--", "."], cwd=here, capture_output=True, text=True
+        ).stdout.strip()
         return f"{sha[:12]}{'-dirty' if dirty else ''}"
     except Exception:
         return f"v{__version__}"
 
 
-def metric_for(rule: dict) -> str:
+def metric_for(rule: dict[str, Any]) -> str:
     """The primary metric is chosen by the engine, not the rule author: R with a stop, else basis points."""
     return "R" if has_stop(rule) else "bp"
 
 
-def _run(kind: str, rule: dict, h: str, cfg: Config, until: date, window: tuple[date, date]) -> tuple[pd.DataFrame, dict]:
+def _run(
+    kind: str, rule: dict[str, Any], h: str, cfg: Config, until: date, window: tuple[date, date]
+) -> tuple[pd.DataFrame, dict[str, Any]]:
     bars = load_bars(cfg.data_path, cfg.market, until=until)
-    report = validate(bars, MarketSpec(tick_size=cfg.market.tick_size, timezone=cfg.market.timezone,
-                                       rth_start=cfg.market.rth_start, rth_end=cfg.market.rth_end))
+    report = validate(
+        bars,
+        MarketSpec(
+            tick_size=cfg.market.tick_size,
+            timezone=cfg.market.timezone,
+            rth_start=cfg.market.rth_start,
+            rth_end=cfg.market.rth_end,
+        ),
+    )
     if not report.ok:
         raise Refused("data failed validation:\n" + report.to_markdown())
     sessions = Sessions(bars, cfg.market)
@@ -73,14 +88,19 @@ def _run(kind: str, rule: dict, h: str, cfg: Config, until: date, window: tuple[
     m = metric_for(rule)
     bl = {
         "always_long": summarize(always_long(trades, rule, sessions, cost)[m]),
-        "random_days": summarize(random_days(trades, rule, sessions, window[0], window[1], cost,
-                                             cfg.stats.random_day_samples, cfg.stats.seed)[m]),
+        "random_days": summarize(
+            random_days(
+                trades, rule, sessions, window[0], window[1], cost, cfg.stats.random_day_samples, cfg.stats.seed
+            )[m]
+        ),
     }
     payload = {
         "window": [window[0].isoformat(), window[1].isoformat()],
         "metric": m,
         "summary": summarize(trades[m]),
-        "gross_summary": summarize(trades[m] + (cost / trades["stop_dist"] if m == "R" else cost / trades["entry"] * 1e4)),
+        "gross_summary": summarize(
+            trades[m] + (cost / trades["stop_dist"] if m == "R" else cost / trades["entry"] * 1e4)
+        ),
         "by_year": by_year(trades, m) if len(trades) else {},
         "baselines": bl,
         "cost_points": cost,
@@ -124,8 +144,10 @@ def confirm(rule_path: str | Path, cfg: Config) -> RunResult:
         raise Refused("confirmation refused: this rule has already been confirmed (one run per rule, ever)")
     last = log.of_kind("discovery", h)[-1]["payload"]
     if last["engine"] != engine_version():
-        raise Refused(f"confirmation refused: discovery ran on engine {last['engine']}, current engine is "
-                      f"{engine_version()}. Rerun discovery on the current engine first.")
+        raise Refused(
+            f"confirmation refused: discovery ran on engine {last['engine']}, current engine is "
+            f"{engine_version()}. Rerun discovery on the current engine first."
+        )
     if last["data"]["bytes"] != fingerprint(cfg.data_path)["bytes"]:
         raise Refused("confirmation refused: the data file changed since discovery. Rerun discovery first.")
     c0, c1 = cfg.split.confirmation

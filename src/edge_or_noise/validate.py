@@ -15,6 +15,7 @@ Usage::
 Input format (see docs/design.md): columns ts, open, high, low, close, volume;
 ``ts`` in UTC, one row per 1-minute bar, labelled at the bar's start.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -22,7 +23,6 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 PRICE_COLS = ["open", "high", "low", "close"]
@@ -78,15 +78,13 @@ def _minutes(hhmm: str) -> int:
 
 def load_bars(path: str | Path) -> pd.DataFrame:
     path = Path(path)
-    if path.suffix == ".parquet":
-        df = pd.read_parquet(path)
-    else:
-        df = pd.read_csv(path)
+    df = pd.read_parquet(path) if path.suffix == ".parquet" else pd.read_csv(path)
     df["ts"] = pd.to_datetime(df["ts"], utc=True)
     return df
 
 
 # ---------------------------------------------------------------- individual checks
+
 
 def check_schema(df: pd.DataFrame) -> list[Finding]:
     missing = [c for c in REQUIRED_COLS if c not in df.columns]
@@ -104,15 +102,27 @@ def check_integrity(df: pd.DataFrame) -> list[Finding]:
         out.append(Finding("nan", "error", f"{nan} missing values"))
     dup = df.ts.duplicated()
     if dup.any():
-        out.append(Finding("duplicates", "error", f"{int(dup.sum())} duplicate timestamps",
-                           [str(t) for t in df.ts[dup].head(5)]))
+        out.append(
+            Finding(
+                "duplicates", "error", f"{int(dup.sum())} duplicate timestamps", [str(t) for t in df.ts[dup].head(5)]
+            )
+        )
     if not df.ts.is_monotonic_increasing:
         out.append(Finding("order", "error", "timestamps are not sorted"))
-    bad = ((df.high < df[["open", "close"]].max(axis=1)) | (df.low > df[["open", "close"]].min(axis=1))
-           | (df.high < df.low))
+    bad = (
+        (df.high < df[["open", "close"]].max(axis=1))
+        | (df.low > df[["open", "close"]].min(axis=1))
+        | (df.high < df.low)
+    )
     if bad.any():
-        out.append(Finding("ohlc", "error", f"{int(bad.sum())} bars where high/low don't contain open/close",
-                           [str(t) for t in df.ts[bad].head(5)]))
+        out.append(
+            Finding(
+                "ohlc",
+                "error",
+                f"{int(bad.sum())} bars where high/low don't contain open/close",
+                [str(t) for t in df.ts[bad].head(5)],
+            )
+        )
     nonpos = (df[PRICE_COLS] <= 0).any(axis=1)
     if nonpos.any():
         out.append(Finding("prices", "error", f"{int(nonpos.sum())} bars with zero or negative prices"))
@@ -130,9 +140,14 @@ def check_tick_grid(df: pd.DataFrame, spec: MarketSpec) -> list[Finding]:
     if not off.any():
         return []
     months = df.ts[off].dt.strftime("%Y-%m").value_counts().sort_index()
-    return [Finding("tick_grid", "warn",
-                    f"{int(off.sum())} bars with prices off the {spec.tick_size} tick grid (bad prints)",
-                    [f"{m}: {n} bars" for m, n in months.items()][:12])]
+    return [
+        Finding(
+            "tick_grid",
+            "warn",
+            f"{int(off.sum())} bars with prices off the {spec.tick_size} tick grid (bad prints)",
+            [f"{m}: {n} bars" for m, n in months.items()][:12],
+        )
+    ]
 
 
 def check_coverage(df: pd.DataFrame, spec: MarketSpec) -> list[Finding]:
@@ -147,15 +162,25 @@ def check_coverage(df: pd.DataFrame, spec: MarketSpec) -> list[Finding]:
     weekdays = pd.bdate_range(per.index.min(), per.index.max()).date
     no_rth = sorted(set(weekdays) - set(per.index))
     short = per[per < full * 0.97]
-    out = [Finding("coverage", "info",
-                   f"{len(per)} RTH sessions; median {per.median():.0f}/{full} bars; "
-                   f"{len(no_rth)} weekdays with no RTH bars (holidays or missing data)",
-                   [str(d) for d in no_rth[:15]])]
+    out = [
+        Finding(
+            "coverage",
+            "info",
+            f"{len(per)} RTH sessions; median {per.median():.0f}/{full} bars; "
+            f"{len(no_rth)} weekdays with no RTH bars (holidays or missing data)",
+            [str(d) for d in no_rth[:15]],
+        )
+    ]
     if len(short):
-        out.append(Finding("short_sessions", "warn",
-                           f"{len(short)} sessions with <97% of RTH bars (half-days, outages or missing data). "
-                           "Require complete sessions in tests that need the full day.",
-                           [f"{d}: {n} bars" for d, n in short.items()][:15]))
+        out.append(
+            Finding(
+                "short_sessions",
+                "warn",
+                f"{len(short)} sessions with <97% of RTH bars (half-days, outages or missing data). "
+                "Require complete sessions in tests that need the full day.",
+                [f"{d}: {n} bars" for d, n in short.items()][:15],
+            )
+        )
     return out
 
 
@@ -165,27 +190,38 @@ def check_gaps(df: pd.DataFrame, spec: MarketSpec) -> list[Finding]:
     prev = local.shift(1)
     # expected: the daily reopen one hour after the halt (first trade within 15 min) and the weekend
     reopen = (local.dt.hour == spec.halt_hour + 1) & (local.dt.minute < 15)
-    expected = reopen | (prev.dt.weekday == 4)
+    expected = reopen | (prev.dt.day_of_week == 4)
     big = (gap > spec.max_gap_minutes) & ~expected
     if not big.any():
         return []
     ex = [f"{prev[i]} -> {local[i]} ({gap[i]:.0f} min)" for i in gap[big].nlargest(15).index]
-    return [Finding("gaps", "warn", f"{int(big.sum())} unexpected gaps > {spec.max_gap_minutes} min "
-                                    "outside the daily halt and the weekend", ex)]
+    return [
+        Finding(
+            "gaps",
+            "warn",
+            f"{int(big.sum())} unexpected gaps > {spec.max_gap_minutes} min outside the daily halt and the weekend",
+            ex,
+        )
+    ]
 
 
 def check_jumps(df: pd.DataFrame, spec: MarketSpec, n: int = 10) -> list[Finding]:
     r = df.close.pct_change()
     local = df.ts.dt.tz_convert(spec.timezone)
     top = r.abs().nlargest(n).index
-    return [Finding("largest_moves", "info",
-                    "largest 1-minute moves. Check them against the news: real data has real events",
-                    [f"{local[i]}  {100 * r[i]:+.2f}%  ({df.close[i - 1] if i > 0 else '?'} -> {df.close[i]})"
-                     for i in top])]
+    return [
+        Finding(
+            "largest_moves",
+            "info",
+            "largest 1-minute moves. Check them against the news: real data has real events",
+            [f"{local[i]}  {100 * r[i]:+.2f}%  ({df.close[i - 1] if i > 0 else '?'} -> {df.close[i]})" for i in top],
+        )
+    ]
 
 
-def check_rolls(df: pd.DataFrame, reference: pd.DataFrame, spec: MarketSpec,
-                threshold_pct: float = 0.5, max_hole_days: int = 10) -> list[Finding]:
+def check_rolls(
+    df: pd.DataFrame, reference: pd.DataFrame, spec: MarketSpec, threshold_pct: float = 0.5, max_hole_days: int = 10
+) -> list[Finding]:
     """Find contract-roll jumps in a continuous futures series by comparing it with a reference.
 
     The reference is a series with no rolls (e.g. the cash index). The ratio futures/reference
@@ -206,16 +242,28 @@ def check_rolls(df: pd.DataFrame, reference: pd.DataFrame, spec: MarketSpec,
     holes = days_apart[days_apart > max_hole_days]
     out = []
     if len(holes):
-        out.append(Finding("rolls", "info", f"reference has {len(holes)} coverage holes > {max_hole_days} days; "
-                                            "rolls inside them can't be detected",
-                           [f"{(d - pd.Timedelta(days=int(n))).date()} -> {d.date()}" for d, n in holes.items()][:10]))
+        out.append(
+            Finding(
+                "rolls",
+                "info",
+                f"reference has {len(holes)} coverage holes > {max_hole_days} days; "
+                "rolls inside them can't be detected",
+                [f"{(d - pd.Timedelta(days=int(n))).date()} -> {d.date()}" for d, n in holes.items()][:10],
+            )
+        )
     if jumps.empty:
-        return out + [Finding("rolls", "info", "no roll jumps found where the reference has data")]
-    return out + [Finding("rolls", "warn",
-                    f"{len(jumps)} days where the price jumps vs the reference by more than {threshold_pct}% "
-                    "(contract rolls in an unadjusted series). Ideas that compare one day's close with the "
-                    "next day's open must skip these days or use a roll-adjusted series.",
-                    [f"{d.date()}: {v:+.2f}%" for d, v in jumps.items()][:20])]
+        return [*out, Finding("rolls", "info", "no roll jumps found where the reference has data")]
+    return [
+        *out,
+        Finding(
+            "rolls",
+            "warn",
+            f"{len(jumps)} days where the price jumps vs the reference by more than {threshold_pct}% "
+            "(contract rolls in an unadjusted series). Ideas that compare one day's close with the "
+            "next day's open must skip these days or use a roll-adjusted series.",
+            [f"{d.date()}: {v:+.2f}%" for d, v in jumps.items()][:20],
+        ),
+    ]
 
 
 def check_agreement(df: pd.DataFrame, other: pd.DataFrame, tick_size: float) -> list[Finding]:
@@ -233,16 +281,21 @@ def check_agreement(df: pd.DataFrame, other: pd.DataFrame, tick_size: float) -> 
     within1 = (diff.abs() <= tick_size + 1e-9).mean() * 100
     within4 = (diff.abs() <= 4 * tick_size + 1e-9).mean() * 100
     ok = abs(bias_ticks) <= 2 and within4 >= 90
-    msg = (f"{len(m):,} overlapping bars; mean offset {bias_ticks:+.2f} ticks; "
-           f"{within1:.1f}% within 1 tick, {within4:.1f}% within 4 ticks")
+    msg = (
+        f"{len(m):,} overlapping bars; mean offset {bias_ticks:+.2f} ticks; "
+        f"{within1:.1f}% within 1 tick, {within4:.1f}% within 4 ticks"
+    )
     if not ok:
-        msg += (". A steady offset usually means the feeds are on different contract months; "
-                "otherwise one feed has bad data")
+        msg += (
+            ". A steady offset usually means the feeds are on different contract months; "
+            "otherwise one feed has bad data"
+        )
     return [Finding("agreement", "info" if ok else "warn", msg)]
 
 
-def quarterly_roll_window(dates: pd.Series, months: tuple[int, ...] = (3, 6, 9, 12),
-                          first_day: int = 8, last_day: int = 21) -> pd.Series:
+def quarterly_roll_window(
+    dates: pd.Series, months: tuple[int, ...] = (3, 6, 9, 12), first_day: int = 8, last_day: int = 21
+) -> pd.Series:
     """Rough mask of days near quarterly equity-index futures rolls, for when no reference series exists."""
     d = pd.to_datetime(dates)
     return d.dt.month.isin(months) & d.dt.day.between(first_day, last_day)
@@ -250,8 +303,13 @@ def quarterly_roll_window(dates: pd.Series, months: tuple[int, ...] = (3, 6, 9, 
 
 # ---------------------------------------------------------------- entry points
 
-def validate(df: pd.DataFrame, spec: MarketSpec | None = None,
-             reference: pd.DataFrame | None = None, other_feed: pd.DataFrame | None = None) -> ValidationReport:
+
+def validate(
+    df: pd.DataFrame,
+    spec: MarketSpec | None = None,
+    reference: pd.DataFrame | None = None,
+    other_feed: pd.DataFrame | None = None,
+) -> ValidationReport:
     spec = spec or MarketSpec()
     findings = check_schema(df)
     if any(f.severity == "error" for f in findings):
@@ -281,9 +339,12 @@ def main(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     start, end = a.rth.split("-")
     spec = MarketSpec(tick_size=a.tick, timezone=a.tz, rth_start=start, rth_end=end)
-    report = validate(load_bars(a.path), spec,
-                      reference=load_bars(a.reference) if a.reference else None,
-                      other_feed=load_bars(a.other_feed) if a.other_feed else None)
+    report = validate(
+        load_bars(a.path),
+        spec,
+        reference=load_bars(a.reference) if a.reference else None,
+        other_feed=load_bars(a.other_feed) if a.other_feed else None,
+    )
     md = report.to_markdown()
     if a.out:
         Path(a.out).write_text(md, encoding="utf-8")

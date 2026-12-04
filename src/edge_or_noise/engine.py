@@ -1,7 +1,9 @@
 """Simulate a rule on sessions. Conventions are documented in docs/design.md."""
+
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -11,8 +13,15 @@ from .data import Session, Sessions, _minutes
 TRADE_COLUMNS = ["day", "side", "entry", "exit", "reason", "stop_dist", "target_dist", "pnl_pts", "bp", "R"]
 
 
-def simulate_trade(s: Session, entry_min: int, exit_min: int, side: int, stop_dist: float | None,
-                   target_dist: float | None, cost: float) -> dict | None:
+def simulate_trade(
+    s: Session,
+    entry_min: int,
+    exit_min: int,
+    side: int,
+    stop_dist: float | None,
+    target_dist: float | None,
+    cost: float,
+) -> dict[str, Any] | None:
     """One trade: enter at the open of the bar starting at ``entry_min``, leave by the close of the last bar
     at or before ``exit_min``. Stop and target are checked from the entry bar onward, and the stop
     counts first when one bar hits both."""
@@ -21,7 +30,7 @@ def simulate_trade(s: Session, entry_min: int, exit_min: int, side: int, stop_di
     if i0 is None or i1 is None or i1 < i0:
         return None
     entry = float(s.open[i0])
-    hi, lo = s.high[i0:i1 + 1], s.low[i0:i1 + 1]
+    hi, lo = s.high[i0 : i1 + 1], s.low[i0 : i1 + 1]
     exit_px, reason = float(s.close[i1]), "time"
     first_stop = first_target = len(hi)
     if stop_dist is not None:
@@ -32,17 +41,25 @@ def simulate_trade(s: Session, entry_min: int, exit_min: int, side: int, stop_di
         tgt = entry + side * target_dist
         hit = np.flatnonzero(hi >= tgt) if side > 0 else np.flatnonzero(lo <= tgt)
         first_target = hit[0] if len(hit) else len(hi)
-    if first_stop < len(hi) and first_stop <= first_target:
+    if stop_dist is not None and first_stop < len(hi) and first_stop <= first_target:
         exit_px, reason = entry - side * stop_dist, "stop"
-    elif first_target < len(hi):
+    elif target_dist is not None and first_target < len(hi):
         exit_px, reason = entry + side * target_dist, "target"
     pnl = side * (exit_px - entry) - cost
-    return {"side": side, "entry": entry, "exit": exit_px, "reason": reason, "stop_dist": stop_dist,
-            "target_dist": target_dist, "pnl_pts": pnl, "bp": pnl / entry * 1e4,
-            "R": pnl / stop_dist if stop_dist else np.nan}
+    return {
+        "side": side,
+        "entry": entry,
+        "exit": exit_px,
+        "reason": reason,
+        "stop_dist": stop_dist,
+        "target_dist": target_dist,
+        "pnl_pts": pnl,
+        "bp": pnl / entry * 1e4,
+        "R": pnl / stop_dist if stop_dist else np.nan,
+    }
 
 
-def _signal(rule: dict, s: Session) -> tuple[int, float, float] | None:
+def _signal(rule: dict[str, Any], s: Session) -> tuple[int, float, float] | None:
     """(side, entry price, anchor price) or None. Only ``direction_since`` exists in v0.1."""
     sig = rule["signal"]
     ia, ie = s.index_at(_minutes(sig["anchor_time"])), s.index_at(_minutes(sig["entry_time"]))
@@ -57,7 +74,7 @@ def _signal(rule: dict, s: Session) -> tuple[int, float, float] | None:
     return side, entry, anchor
 
 
-def run_rule(rule: dict, sessions: Sessions, start: date, end: date, cost: float) -> pd.DataFrame:
+def run_rule(rule: dict[str, Any], sessions: Sessions, start: date, end: date, cost: float) -> pd.DataFrame:
     """All trades the rule takes on complete sessions within [start, end]."""
     stop, target = rule["exit"]["stop"], rule["exit"]["target"]
     entry_min, exit_min = _minutes(rule["signal"]["entry_time"]), _minutes(rule["exit"]["time"])
@@ -76,7 +93,7 @@ def run_rule(rule: dict, sessions: Sessions, start: date, end: date, cost: float
         elif stop["type"] == "anchor":
             sd = abs(entry - anchor)
         else:  # range_fraction
-            r = avg_range.get(d, np.nan)
+            r = avg_range.get(d, np.nan) if avg_range is not None else np.nan
             if not np.isfinite(r):
                 continue
             sd = stop["fraction"] * float(r)

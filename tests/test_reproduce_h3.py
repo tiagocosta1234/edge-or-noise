@@ -4,6 +4,7 @@ Skipped unless a local, gitignored edge.toml points at real data (market data is
 in this repo). The expected numbers come from the original hand-written research script, which
 this engine matches trade for trade (1,676 trades, identical days and sides).
 """
+
 from pathlib import Path
 
 import numpy as np

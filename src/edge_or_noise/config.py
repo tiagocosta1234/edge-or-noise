@@ -1,4 +1,5 @@
 """Project configuration (edge.toml). Holds the discovery/confirmation split, so rule files can't move it."""
+
 from __future__ import annotations
 
 import hashlib
@@ -25,7 +26,7 @@ class Split:
     discovery: tuple[date, date]
     confirmation: tuple[date, date]
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         d0, d1 = self.discovery
         c0, c1 = self.confirmation
         if not (d0 <= d1 < c0 <= c1):
@@ -57,16 +58,20 @@ def config_hash(cfg: Config) -> str:
     split can't be moved or a bar lowered after the fact.
     """
     body = {
-        "split": {"discovery": [d.isoformat() for d in cfg.split.discovery],
-                  "confirmation": [d.isoformat() for d in cfg.split.confirmation]},
+        "split": {
+            "discovery": [d.isoformat() for d in cfg.split.discovery],
+            "confirmation": [d.isoformat() for d in cfg.split.confirmation],
+        },
         "market": asdict(cfg.market),
         "stats": asdict(cfg.stats),
     }
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def _date(s: str) -> date:
-    return date.fromisoformat(s)
+def _window(pair: list[str]) -> tuple[date, date]:
+    if len(pair) != 2:
+        raise ValueError(f"a window needs exactly two dates, got {pair!r}")
+    return date.fromisoformat(pair[0]), date.fromisoformat(pair[1])
 
 
 def load_config(path: str | Path = "edge.toml") -> Config:
@@ -78,7 +83,7 @@ def load_config(path: str | Path = "edge.toml") -> Config:
     return Config(
         data_path=(base / raw["data"]["path"]),
         market=Market(**raw.get("market", {})),
-        split=Split(discovery=tuple(map(_date, sp["discovery"])), confirmation=tuple(map(_date, sp["confirmation"]))),
+        split=Split(discovery=_window(sp["discovery"]), confirmation=_window(sp["confirmation"])),
         stats=Stats(**raw.get("stats", {})),
         trial_log=base / paths.get("trial_log", "trials.jsonl"),
         results_dir=base / paths.get("results_dir", "results"),

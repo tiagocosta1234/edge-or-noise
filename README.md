@@ -1,5 +1,11 @@
 # edge-or-noise
 
+[![CI](https://github.com/tiagocosta1234/edge-or-noise/actions/workflows/ci.yml/badge.svg)](https://github.com/tiagocosta1234/edge-or-noise/actions/workflows/ci.yml)
+![Python 3.11 to 3.14](https://img.shields.io/badge/python-3.11%20to%203.14-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+![mypy: strict](https://img.shields.io/badge/mypy-strict-blue)
+
 **An AI research agent for trading strategies that can't fool itself.**
 
 Give it a trading idea in plain English. It turns the idea into exact rules, tests them, and tells you whether the result is an **edge** or just **noise**.
@@ -41,7 +47,7 @@ See [`docs/design.md`](docs/design.md) for the full design and [`examples/rules/
 ## Quick start (v0.1, no AI yet)
 
 ```
-pip install -e .[dev]
+pip install -e ".[dev]"
 cp edge.example.toml edge.toml        # point [data].path at your 1-minute bars; set the split
 python -m edge_or_noise lock     examples/rules/midday_continuation.toml
 python -m edge_or_noise discover examples/rules/midday_continuation.toml
@@ -97,6 +103,17 @@ On 7 years of real NQ 1-minute data, it found:
 - 8 unexpected data gaps
 - 66 bad prints off the tick grid
 - 94% agreement within 4 ticks with an independent broker feed, with no systematic offset
+
+## Development
+
+```
+pip install -e ".[dev]"
+ruff check . && ruff format --check . && mypy && pytest --cov
+```
+
+CI runs the same checks on Python 3.11 to 3.14, plus Windows. The tests use synthetic bars, so they
+need no market data. Warnings fail the test suite. See [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[changelog](CHANGELOG.md).
 
 ## Roadmap
 

@@ -1,0 +1,24 @@
+name: Bug report
+description: Something is wrong, or a result looks impossible.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: The rule file and the command. Don't attach licensed market data.
+      render: shell
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `python -c "import edge_or_noise; print(edge_or_noise.__version__)"`, and your OS and Python version.
+    validations:
+      required: true

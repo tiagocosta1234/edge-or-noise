@@ -1,4 +1,5 @@
 """Command line: python -m edge_or_noise {lock,discover,confirm,report,verify} [rule.toml] [--config edge.toml]"""
+
 from __future__ import annotations
 
 import argparse
@@ -8,7 +9,9 @@ from .config import load_config
 from .report import build_report
 from .rules import load_rule
 from .runner import Refused, confirm, discover, open_log
-from .trials import TrialLog
+from .trials import LogError, TrialLog
+
+NEEDS_RULE = ("lock", "discover", "confirm")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -17,11 +20,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("rule", nargs="?")
     p.add_argument("--config", default="edge.toml")
     a = p.parse_args(argv)
-    if hasattr(sys.stdout, "reconfigure"):  # Windows consoles default to cp1252
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    cfg = load_config(a.config)
-    log = TrialLog(cfg.trial_log)
+    if a.command in NEEDS_RULE and not a.rule:
+        p.error(f"{a.command} needs a rule file")
+    for stream in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     try:
+        cfg = load_config(a.config)
+        log = TrialLog(cfg.trial_log)
         if a.command == "lock":
             rule, h = load_rule(a.rule)
             log = open_log(cfg)
@@ -39,6 +45,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"trial log OK: {len(log.entries())} entries")
     except Refused as e:
         print(f"REFUSED: {e}", file=sys.stderr)
+        return 2
+    except (LogError, OSError, ValueError) as e:  # bad rule or config (RuleError, TOML errors are ValueErrors)
+        print(f"error: {e}", file=sys.stderr)
         return 2
     return 0
 

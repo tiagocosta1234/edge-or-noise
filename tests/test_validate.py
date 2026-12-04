@@ -1,6 +1,5 @@
 import numpy as np
 import pandas as pd
-import pytest
 
 from edge_or_noise.validate import MarketSpec, quarterly_roll_window, validate
 
@@ -10,15 +9,23 @@ TZ = "America/New_York"
 def make_bars(start="2024-01-07", days=5, seed=0) -> pd.DataFrame:
     """Synthetic CME-style week: Sunday 18:00 ET to Friday 16:59 ET, daily halt 17:00-17:59, 0.25 ticks."""
     idx = pd.date_range(f"{start} 18:00", periods=days * 24 * 60, freq="1min", tz=TZ)
-    idx = idx[(idx.hour != 17) & (idx.weekday < 5) | ((idx.weekday == 6) & (idx.hour >= 18))]
-    idx = idx[~((idx.weekday == 4) & (idx.hour >= 17))]
+    idx = idx[(idx.hour != 17) & (idx.day_of_week < 5) | ((idx.day_of_week == 6) & (idx.hour >= 18))]
+    idx = idx[~((idx.day_of_week == 4) & (idx.hour >= 17))]
     rng = np.random.default_rng(seed)
     close = 15000 + np.cumsum(rng.integers(-4, 5, len(idx))) * 0.25
     open_ = np.r_[close[0], close[:-1]]
     high = np.maximum(open_, close) + rng.integers(0, 3, len(idx)) * 0.25
     low = np.minimum(open_, close) - rng.integers(0, 3, len(idx)) * 0.25
-    return pd.DataFrame({"ts": idx.tz_convert("UTC"), "open": open_, "high": high, "low": low,
-                         "close": close, "volume": rng.integers(1, 500, len(idx)).astype(float)})
+    return pd.DataFrame(
+        {
+            "ts": idx.tz_convert("UTC"),
+            "open": open_,
+            "high": high,
+            "low": low,
+            "close": close,
+            "volume": rng.integers(1, 500, len(idx)).astype(float),
+        }
+    )
 
 
 def checks(report, severity=None):
