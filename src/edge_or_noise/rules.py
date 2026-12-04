@@ -62,6 +62,10 @@ def normalize(raw: dict) -> dict:
     unknown = set(raw) - {"meta", "signal", "exit"}
     if unknown:
         raise RuleError(f"unknown sections {sorted(unknown)} (market and split belong in edge.toml)")
+    for section, allowed in (("meta", {"name", "hypothesis", "author"}), ("exit", {"time", "stop", "target"})):
+        extra = set(raw.get(section, {})) - allowed
+        if extra:
+            raise RuleError(f"unknown keys in [{section}]: {sorted(extra)} (allowed: {sorted(allowed)})")
     rule = _merge(DEFAULTS, raw)
     rule["format"] = RULE_FORMAT
 

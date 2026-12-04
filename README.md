@@ -52,11 +52,11 @@ python -m edge_or_noise verify   # checks the trial log's hash chain
 
 What the runner enforces:
 - **Locked rules only.** `discover` refuses a rule that isn't locked. The lock hashes the normalized rule, so any change is a new trial.
-- **Discovery can't peek.** It loads bars only up to the end of the discovery window. The split lives in `edge.toml`, not in the rule.
+- **Discovery can't peek.** It loads bars only up to the end of the discovery window. The split lives in `edge.toml`, not in the rule. The log is pinned to a hash of the split, market and stats settings, so editing them after the fact is refused.
 - **The metric is chosen for you.** It's R when the rule has a stop and basis points when it doesn't, so the author can't pick the one that looks better.
 - **The pass bar is code.** To pass, t must clear the two-sided Bonferroni bar for *all* trials so far, and the mean must beat both baselines: always long, and the same trades on random days.
-- **Confirmation is gated and runs once.** It needs a discovery pass under the current bar. A rule that passed when it was locked can fail later, as more trials raise the bar. Each rule gets one run, ever, and the report shows how many times the held-back data has been used.
-- **The log is tamper-evident.** It's append-only and hash-chained, and every run records the engine version and a fingerprint of the data file.
+- **Confirmation is gated and runs once.** It needs a discovery pass under the current bar, from the current engine version on the same data. A rule that passed when it was locked can fail later, as more trials raise the bar. Each rule gets one run, ever, and the report shows how many times the held-back data has been used.
+- **The log is tamper-evident.** It's append-only and hash-chained, so edits, reordering and deletions are detected, except entries removed from the end. For that, record the entry count and latest hash shown in every report somewhere else. Every run also records the engine version and a fingerprint of the data file.
 
 **Proof it's correct:** run on 7 years of real NQ data, the engine reproduces the original hand-run study of the midday-continuation idea trade for trade:
 - 1,676 trades, with identical days and sides

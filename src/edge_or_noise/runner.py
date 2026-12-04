@@ -14,12 +14,12 @@ import pandas as pd
 
 from . import __version__
 from .baselines import always_long, random_days
-from .config import Config
+from .config import Config, config_hash
 from .data import Sessions, fingerprint, load_bars
 from .engine import run_rule
 from .rules import has_stop, load_rule
 from .stats import by_year, passes, summarize
-from .trials import TrialLog
+from .trials import LogError, TrialLog
 from .validate import MarketSpec, validate
 
 
@@ -33,6 +33,17 @@ class RunResult:
     rule_hash: str
     trades: pd.DataFrame
     entry: dict
+
+
+def open_log(cfg: Config) -> TrialLog:
+    """The trial log, verified and pinned to this config (refuses if edge.toml's settings changed)."""
+    log = TrialLog(cfg.trial_log)
+    try:
+        log.verify()
+        log.pin_config(config_hash(cfg))
+    except LogError as e:
+        raise Refused(str(e)) from e
+    return log
 
 
 def engine_version() -> str:
@@ -84,8 +95,7 @@ def _run(kind: str, rule: dict, h: str, cfg: Config, until: date, window: tuple[
 
 def discover(rule_path: str | Path, cfg: Config) -> RunResult:
     rule, h = load_rule(rule_path)
-    log = TrialLog(cfg.trial_log)
-    log.verify()
+    log = open_log(cfg)
     if not log.is_locked(h):
         raise Refused(f"rule {h[:12]} is not locked. Lock it first (python -m edge_or_noise lock {rule_path})")
     d0, d1 = cfg.split.discovery
@@ -104,8 +114,7 @@ def discovery_verdict(log: TrialLog, h: str, cfg: Config) -> tuple[bool, str]:
 
 def confirm(rule_path: str | Path, cfg: Config) -> RunResult:
     rule, h = load_rule(rule_path)
-    log = TrialLog(cfg.trial_log)
-    log.verify()
+    log = open_log(cfg)
     if not log.is_locked(h):
         raise Refused(f"rule {h[:12]} is not locked")
     ok, why = discovery_verdict(log, h, cfg)
@@ -113,6 +122,12 @@ def confirm(rule_path: str | Path, cfg: Config) -> RunResult:
         raise Refused(f"confirmation refused: discovery doesn't pass under the current bar ({why})")
     if log.of_kind("confirmation", h):
         raise Refused("confirmation refused: this rule has already been confirmed (one run per rule, ever)")
+    last = log.of_kind("discovery", h)[-1]["payload"]
+    if last["engine"] != engine_version():
+        raise Refused(f"confirmation refused: discovery ran on engine {last['engine']}, current engine is "
+                      f"{engine_version()}. Rerun discovery on the current engine first.")
+    if last["data"]["bytes"] != fingerprint(cfg.data_path)["bytes"]:
+        raise Refused("confirmation refused: the data file changed since discovery. Rerun discovery first.")
     c0, c1 = cfg.split.confirmation
     trades, payload = _run("confirmation", rule, h, cfg, until=c1, window=(c0, c1))
     entry = log.append("confirmation", h, payload)

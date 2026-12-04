@@ -1,8 +1,10 @@
 """Project configuration (edge.toml). Holds the discovery/confirmation split, so rule files can't move it."""
 from __future__ import annotations
 
+import hashlib
+import json
 import tomllib
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 
@@ -46,6 +48,21 @@ class Config:
     stats: Stats
     trial_log: Path
     results_dir: Path
+
+
+def config_hash(cfg: Config) -> str:
+    """Hash of everything that decides a result: split, market and stats settings (not file paths).
+
+    The trial log is pinned to this hash. Changing any of these settings needs a new log, so a
+    split can't be moved or a bar lowered after the fact.
+    """
+    body = {
+        "split": {"discovery": [d.isoformat() for d in cfg.split.discovery],
+                  "confirmation": [d.isoformat() for d in cfg.split.confirmation]},
+        "market": asdict(cfg.market),
+        "stats": asdict(cfg.stats),
+    }
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def _date(s: str) -> date:

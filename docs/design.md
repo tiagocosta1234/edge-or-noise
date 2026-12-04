@@ -17,7 +17,7 @@
 
 ## The no-cheat contract, as code
 
-1. **The split is not the rule's business.** Discovery and confirmation dates live in the project config (`edge.toml`). A rule file can't move them.
+1. **The split is not the rule's business, and the config is pinned.** Discovery and confirmation dates live in the project config (`edge.toml`), so a rule file can't move them. The first log entry (`init`) stores a hash of every setting that decides a result: the split and the market and stats settings. Every lock and run refuses if `edge.toml` no longer matches, so you can't move the split, lower the bar or zero the costs after the fact. Changing settings means starting a new log.
 2. **Lock before data.** `discover()` refuses a rule whose hash has no `lock` entry in the trial log.
 3. **What gets hashed:** the *normalized* rule (all defaults filled in, sorted JSON), not the raw TOML. Changing any field, or a default in code, gives a new hash and therefore a new trial.
 4. **One primary metric, chosen by the engine:** **R** (profit / stop distance) if the rule has a stop, otherwise **basis points** of the entry price. Both are net of costs. The rule author can't pick the one that looks better.
@@ -25,14 +25,14 @@
    - `t ≥ bar(n_trials)`, and
    - the mean beats **both** baselines by at least `baseline_margin` (in the primary metric).
 6. **The bar** is the two-sided Bonferroni critical value at level `alpha` for the *current* total number of locked trials: `z(1 − alpha / (2·n))`. That's 1.96 for 1 trial and 2.39 for 3. It is recomputed every time a report is generated, so early trials don't keep an easier test.
-7. **Confirmation is gated and runs once.** `confirm()` refuses unless the rule's discovery run passes **under the current bar**, and the hash has never been confirmed. The log counts how many confirmation runs the held-back data has served, and every report shows that count. The agent never receives confirmation results.
+7. **Confirmation is gated and runs once.** `confirm()` refuses unless the rule's latest discovery run passes **under the current bar**, that run used the **current engine version and the same data file**, and the hash has never been confirmed. The log counts how many confirmation runs the held-back data has served, and every report shows that count. The agent never receives confirmation results.
 8. **The numbers come from the log.** Run entries store the summary statistics. `report.py` reads only those.
-9. **Tamper evidence.** Each log entry stores the hash of the previous entry. `trials.verify()` detects edits, deletions and reordering.
+9. **Tamper evidence.** Each log entry stores the hash of the previous entry. `trials.verify()` detects edits, reordering and deletions anywhere except the **end** of the log. Truncating the tail leaves a valid chain, and nothing inside the log can detect that. To catch it, record the entry count and latest hash shown in every report somewhere outside the log, e.g. a commit message or a public post.
 10. **Provenance.** Each run entry records the engine version (git commit) and a fingerprint of the data file (path, size, modification time).
 
-### If an engine bug is found after a confirmation run
+### If an engine bug is found after a confirmation run (planned, not built yet)
 
-The run stays in the log: it is never deleted or edited. The fix ships as a new engine version. A rule may be confirmed again under the new version only with a `reconfirm` entry that names the bug. The report then shows both runs and flags the rule as *reconfirmed*. That rerun still counts as a use of the held-back data.
+The run stays in the log: it is never deleted or edited. The fix ships as a new engine version. A rule may be confirmed again under the new version only with a `reconfirmation` entry that names the bug. The report then shows both runs and flags the rule as *reconfirmed*. That rerun still counts as a use of the held-back data. In v0.1, `confirm()` simply refuses a second run.
 
 ## Data handoff across the split
 
