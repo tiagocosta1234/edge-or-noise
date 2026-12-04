@@ -18,3 +18,5 @@ data/
 runs/
 results/
 .env
+edge.toml
+trials.jsonl

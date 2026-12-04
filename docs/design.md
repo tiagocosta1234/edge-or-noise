@@ -5,29 +5,61 @@
 | Module | Job | Can it see confirmation data? |
 |---|---|---|
 | `validate.py` | Check bars before use: integrity, tick grid, coverage, gaps, roll jumps (against a reference), agreement with a second feed | n/a: it runs before the split |
-| `data.py` | Load 1-minute OHLCV bars, convert to exchange time and split them into discovery and confirmation sets | It owns both sets and hands out only what it's asked for |
-| `rules.py` | Parse a rule file, validate it, and lock it (hash + timestamp) | No |
-| `runner.py` | Simulate a locked rule on bars: entries, stops, targets, time exits, costs | Only through `confirm()`, once per lock hash |
-| `baselines.py` | Random-entry and always-long baselines at the same times and distances | Same rule as the runner |
-| `trials.py` | Append-only log of every lock and every run. Sets the significance bar for the number of trials | No |
-| `report.py` | Write the markdown report from the trial log | No |
-| `agent/` | LLM layer: idea → rule file, and commentary on reports | **Never** |
+| `config.py` | Project settings: data path, market, costs, **the split**, significance level. Lives in `edge.toml`, never in a rule | n/a |
+| `rules.py` | Parse a rule file, fill in defaults, validate it, hash it | No |
+| `trials.py` | Hash-chained, append-only log of every lock and every run. Sets the significance bar | No |
+| `data.py` | Load bars and serve sessions: history up to a date, with trades counted only inside a window | It serves the confirmation window only to `runner.confirm()` |
+| `engine.py` | Simulate a rule on sessions: entries, stops, targets, time exits, costs | Whatever it is handed |
+| `baselines.py` | Always-long at the same times and distances, and the same trades on random other days | Same as the engine |
+| `runner.py` | `discover()` and `confirm()`: the only entry points that touch data | Only through `confirm()`, gated (below) |
+| `report.py` | Write the markdown report from the trial log | Reads logged summaries only |
+| `agent/` | LLM layer (v0.2): idea → rule file, and commentary on reports | **Never**, and never sees confirmation results |
 
 ## The no-cheat contract, as code
 
-1. `runner.discover(rule)` refuses a rule that isn't locked.
-2. `runner.confirm(rule)` refuses a lock hash that already has a confirmation run in the trial log. Each lock gets one confirmation run, ever.
-3. Changing any field of a rule changes its hash, so the edit counts as a new trial.
-4. The significance bar is computed from the trial count, starting with a Bonferroni-style correction. Better methods (e.g. deflated Sharpe) can come later.
-5. `report.py` reads numbers only from the trial log. The agent's commentary goes in its own section, labelled as commentary.
+1. **The split is not the rule's business.** Discovery and confirmation dates live in the project config (`edge.toml`). A rule file can't move them.
+2. **Lock before data.** `discover()` refuses a rule whose hash has no `lock` entry in the trial log.
+3. **What gets hashed:** the *normalized* rule (all defaults filled in, sorted JSON), not the raw TOML. Changing any field, or a default in code, gives a new hash and therefore a new trial.
+4. **One primary metric, chosen by the engine:** **R** (profit / stop distance) if the rule has a stop, otherwise **basis points** of the entry price. Both are net of costs. The rule author can't pick the one that looks better.
+5. **Pass rule, as code:** discovery passes when
+   - `t ≥ bar(n_trials)`, and
+   - the mean beats **both** baselines by at least `baseline_margin` (in the primary metric).
+6. **The bar** is the two-sided Bonferroni critical value at level `alpha` for the *current* total number of locked trials: `z(1 − alpha / (2·n))`. That's 1.96 for 1 trial and 2.39 for 3. It is recomputed every time a report is generated, so early trials don't keep an easier test.
+7. **Confirmation is gated and runs once.** `confirm()` refuses unless the rule's discovery run passes **under the current bar**, and the hash has never been confirmed. The log counts how many confirmation runs the held-back data has served, and every report shows that count. The agent never receives confirmation results.
+8. **The numbers come from the log.** Run entries store the summary statistics. `report.py` reads only those.
+9. **Tamper evidence.** Each log entry stores the hash of the previous entry. `trials.verify()` detects edits, deletions and reordering.
+10. **Provenance.** Each run entry records the engine version (git commit) and a fingerprint of the data file (path, size, modification time).
+
+### If an engine bug is found after a confirmation run
+
+The run stays in the log: it is never deleted or edited. The fix ships as a new engine version. A rule may be confirmed again under the new version only with a `reconfirm` entry that names the bug. The report then shows both runs and flags the rule as *reconfirmed*. That rerun still counts as a use of the held-back data.
+
+## Data handoff across the split
+
+- **Discovery** loads only bars up to the end of the discovery window. It cannot see a single bar after it, not even the next morning's open.
+- **Confirmation** loads bars up to the end of the confirmation window, including everything before it as warm-up history for lookbacks (e.g. a 20-day range), but counts trades only inside the confirmation window.
+- The data validator runs on the loaded bars first. Errors refuse the run. Contract-roll warnings matter for close-to-open signals.
 
 ## Bar data format
 
 Parquet or CSV with columns `ts, open, high, low, close, volume`. `ts` is a UTC timestamp, one row per 1-minute bar, and the bar is labelled at its **start**. Minutes with no trades may be missing. The loader converts to exchange time with `tz_convert` (never a fixed offset, so daylight saving time is handled).
 
-## Simulation rules (v0.1)
+## Simulation conventions (v0.1)
 
-- Signals use only bars that have closed. An entry fills at the next bar's open.
-- Stops and targets are checked on 1-minute bars, starting with the bar after entry. If one bar hits both, the stop counts.
-- Cost is a fixed number of points per round trip (configurable per market).
-- Every trade has a time exit (e.g. 15:59), so nothing is held overnight unless the rule says so.
+- **Sessions:** only sessions with at least `min_rth_bars` regular-hours bars are traded. Half-days and sessions with missing data are skipped. Lookbacks such as the daily-range average use **all** sessions, shifted by one day, so they never include the trade day.
+- **Prices at a time:** the open of the 1-minute bar that *starts* at that time. If that bar is missing, the day is skipped.
+- **Entry** fills at the open of the entry-minute bar. That price is known at that moment, so there is no lookahead.
+- **Stops and targets** are checked from the entry bar onward, the entry bar included, because its high and low happen after its open. If one bar hits both, the stop counts. Fills are at the stop or target price, with no extra slippage beyond the cost.
+- **Time exit:** the close of the last regular-hours bar at or before the exit time.
+- **Cost:** a fixed number of points per round trip, from the config.
+- **Zero signal:** days where the signal has no direction (e.g. the price is exactly unchanged) are skipped.
+
+## Signal types (v0.1)
+
+| type | fields | direction |
+|---|---|---|
+| `direction_since` | `anchor_time`, `entry_time` | sign(price at entry_time − price at anchor_time) |
+
+`direction` filter: `both`, `long` or `short`.
+Stops: `none`, `{type="points", points}`, `{type="range_fraction", fraction, lookback_days}` (fraction of the average regular-hours high-low range over the previous sessions), `{type="anchor"}` (the price at `anchor_time`).
+Targets: `none` or `{type="r_multiple", r}` (needs a stop).

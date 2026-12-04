@@ -1,15 +1,10 @@
-# Example rule file (the format is a draft for v0.1).
+# Example rule file (v0.1). Market, costs and the discovery/confirmation split live in edge.toml.
 # Once locked, any change to this file creates a new trial.
 
 [meta]
 name = "midday-continuation-s2"
 hypothesis = "Trend days continue: the direction of the 09:30-12:00 move predicts 12:00-16:00."
 author = "human"            # or "agent"
-
-[market]
-symbol = "NQ"
-timezone = "America/New_York"
-cost_points = 1.0
 
 [signal]
 type = "direction_since"    # sign(price_at(entry_time) - price_at(anchor_time))
@@ -19,7 +14,3 @@ entry_time = "12:00"
 [exit]
 time = "15:59"
 stop = { type = "range_fraction", fraction = 0.25, lookback_days = 20 }
-
-[split]
-discovery = ["2019-10-01", "2023-12-31"]
-confirmation = ["2024-01-01", "2026-09-30"]
