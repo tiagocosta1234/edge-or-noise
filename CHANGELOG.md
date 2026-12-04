@@ -22,6 +22,9 @@ All notable changes to this project are listed here. The format follows
 - Agent manual mode, no API key needed: `idea "..." --manual` writes the translation request to a
   prompt file to paste into a chat, and `idea "..." --reply reply.json` runs the chat's reply through
   the same checks. Lock entries record `source: manual`.
+- The agent can run on your own machine: `idea "..." --local [MODEL]` uses a model under Ollama
+  (default `qwen3:30b-a3b`), free and offline. The reply is held to the same JSON schema, at
+  temperature 0 with a fixed seed. Lock entries record `source: local`, the model and its digest.
 - Lock entries can carry provenance (the idea text, the model's caveats, request IDs) without changing
   the rule hash.
 - A test pins the hash of the example H3 rule, so a change to the rule defaults can't silently unlock

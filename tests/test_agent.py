@@ -1,6 +1,7 @@
 """The agent layer, tested with a fake client: no network, no key, no model calls."""
 
 import json
+import urllib.error
 from types import SimpleNamespace
 
 import anthropic
@@ -373,3 +374,128 @@ def test_idea_reply_that_cant_be_expressed_locks_nothing(tmp_path):
 def test_manual_and_reply_cant_be_combined(tmp_path):
     with pytest.raises(SystemExit):
         main(["idea", H3_IDEA, "--manual", "--reply", "x.json"])
+
+
+# ------------------------------------------------------------------ local model (Ollama), faked
+class FakeOllama:
+    """Stands in for Ollama's HTTP API: /api/tags lists models, /api/chat returns the queued replies."""
+
+    def __init__(self, *contents, models=("qwen3:30b-a3b",), done_reason="stop"):
+        self.contents = list(contents)
+        self.models = models
+        self.done_reason = done_reason
+        self.calls = []
+
+    def __call__(self, url, body):
+        self.calls.append((url, body))
+        if url.endswith("/api/tags"):
+            return {"models": [{"name": m, "model": m, "digest": f"digest-{m}"} for m in self.models]}
+        return {"model": body["model"], "message": {"content": self.contents.pop(0)}, "done_reason": self.done_reason}
+
+    def chats(self):
+        return [body for url, body in self.calls if url.endswith("/api/chat")]
+
+
+def _local_text(rule=None, **kw):
+    return _translation(rule, **kw).content[0].text
+
+
+def _agent_hash(rule):
+    """The hash of the rule as the agent writes it (author "agent"), same as an API translation gives."""
+    return rule_hash(agent.to_rule(json.loads(_local_text(rule))["rule"]))
+
+
+def test_local_translation_records_the_exact_model(h3):
+    fake = FakeOllama(_local_text(h3[0]))
+    tr = agent.translate(H3_IDEA, backend=agent.OllamaBackend(post=fake, url="http://x"))
+    assert tr.rule_hash == _agent_hash(h3[0])
+    prov = tr.provenance()
+    assert prov["source"] == "local" and prov["runtime"] == "ollama"
+    assert prov["model"] == "qwen3:30b-a3b" and prov["model_digest"] == "digest-qwen3:30b-a3b"
+    (body,) = fake.chats()
+    assert body["format"] == agent.output_schema() and body["stream"] is False
+    assert body["options"]["temperature"] == 0 and body["options"]["seed"] == 0
+    assert body["messages"][0] == {"role": "system", "content": agent.SYSTEM_TRANSLATE}
+    assert body["messages"][1:] == [{"role": "user", "content": f"Idea:\n{H3_IDEA}"}]  # the idea, no data
+
+
+def test_local_invalid_rule_is_sent_back_with_the_error(h3):
+    bad = json.loads(_local_text(h3[0]))
+    bad["rule"]["exit"]["time"] = "25:00"
+    fake = FakeOllama(json.dumps(bad), _local_text(h3[0]))
+    tr = agent.translate(H3_IDEA, backend=agent.OllamaBackend(post=fake, url="http://x"))
+    assert tr.attempts == 2 and tr.rule_hash == _agent_hash(h3[0])
+    retry = fake.chats()[1]["messages"]
+    assert retry[2] == {"role": "assistant", "content": json.dumps(bad)}
+    assert retry[3]["content"].startswith("That rule is invalid")
+
+
+def test_local_refusal_locks_nothing_and_says_why():
+    fake = FakeOllama(_local_text(expressible=False, differences=["needs an EMA"]))
+    tr = agent.translate("EMA pullback", backend=agent.OllamaBackend(post=fake, url="http://x"))
+    assert not tr.expressible and tr.rule is None and tr.differences == ["needs an EMA"]
+
+
+def _raises(exc):
+    def post(url, body):
+        raise exc
+
+    return post
+
+
+@pytest.mark.parametrize(
+    ("post", "message"),
+    [
+        (FakeOllama(models=("gemma4:latest",)), "ollama pull qwen3:30b-a3b"),
+        (_raises(urllib.error.URLError("refused")), "couldn't reach Ollama"),
+        (_raises(urllib.error.HTTPError("u", 404, "not found", {}, None)), "ollama pull"),  # type: ignore[arg-type]
+        (_raises(urllib.error.HTTPError("u", 500, "boom", {}, None)), "Ollama error 500"),  # type: ignore[arg-type]
+        (FakeOllama("{}", done_reason="length"), "cut off"),
+    ],
+    ids=["model-missing", "not-running", "chat-404", "server-error", "cut-off"],
+)
+def test_local_errors_say_what_to_do(post, message):
+    with pytest.raises(agent.AgentError, match=message):
+        agent.translate(H3_IDEA, backend=agent.OllamaBackend(post=post, url="http://x"))
+
+
+def test_local_model_name_without_tag_matches_latest(h3):
+    fake = FakeOllama(_local_text(h3[0]), models=("gemma4:latest",))
+    tr = agent.translate(H3_IDEA, backend=agent.OllamaBackend("gemma4", post=fake, url="http://x"))
+    assert tr.provenance()["model_digest"] == "digest-gemma4:latest"
+
+
+@pytest.mark.parametrize(
+    ("env", "url"),
+    [
+        (None, "http://127.0.0.1:11434"),
+        ("0.0.0.0:11434", "http://127.0.0.1:11434"),
+        ("http://box:9999/", "http://box:9999"),
+        ("box", "http://box"),
+    ],
+)
+def test_ollama_url_follows_ollama_host(monkeypatch, env, url):
+    if env is None:
+        monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    else:
+        monkeypatch.setenv("OLLAMA_HOST", env)
+    assert agent.ollama_url() == url
+
+
+def test_idea_local_runs_with_no_api_client(tmp_path, capsys, monkeypatch):
+    cfg_path, rule = _project(tmp_path)
+    fake = FakeOllama(_local_text(rule), "The move is small next to its noise.")
+    monkeypatch.setattr(agent, "_http", fake)
+    argv = ["idea", H3_IDEA, "--local", "--yes", "--config", str(cfg_path), "--rules-dir", str(tmp_path / "r")]
+    assert main(argv, client=None) == 0
+    out = capsys.readouterr().out
+    assert "Verdict (decided by code): FAIL" in out and "small next to its noise" in out
+    (lock,) = _lock_entries(tmp_path)
+    assert lock["payload"]["provenance"]["source"] == "local"
+    comment_body = fake.chats()[1]["messages"][1]["content"]
+    assert "parquet" not in comment_body and str(tmp_path) not in comment_body
+
+
+def test_local_and_manual_cant_be_combined():
+    with pytest.raises(SystemExit):
+        main(["idea", H3_IDEA, "--local", "--manual"])

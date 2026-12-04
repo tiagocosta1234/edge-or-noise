@@ -3,6 +3,7 @@
 python -m edge_or_noise {lock,discover,confirm} RULE.toml [--config edge.toml]
 python -m edge_or_noise {report,verify} [--config edge.toml]
 python -m edge_or_noise idea "plain-English idea" [--yes] [--rules-dir DIR] [--config edge.toml]
+python -m edge_or_noise idea "plain-English idea" --local [MODEL]    (a model on this machine, via Ollama: free)
 python -m edge_or_noise idea "plain-English idea" --manual           (no API: writes a prompt to paste into a chat)
 python -m edge_or_noise idea "plain-English idea" --reply REPLY.json (no API: runs the reply the chat gave)
 """
@@ -33,12 +34,20 @@ def _write(directory: str, name: str, text: str) -> Path:
 
 
 def _idea(
-    text: str, cfg: Any, rules_dir: str, yes: bool, client: Any, manual: bool = False, reply: str | None = None
+    text: str,
+    cfg: Any,
+    rules_dir: str,
+    yes: bool,
+    client: Any,
+    manual: bool = False,
+    reply: str | None = None,
+    local: str | None = None,
 ) -> int:
     """Idea -> rule (no data) -> you approve -> lock -> discover -> commentary. Never confirms.
 
-    ``manual`` and ``reply`` do the same without the API: the translation request becomes a prompt file
-    to paste into any chat, and the chat's reply is checked exactly as an API reply would be.
+    ``local`` runs the model on this machine under Ollama. ``manual`` and ``reply`` need no model call:
+    the translation request becomes a prompt file to paste into any chat, and the chat's reply is
+    checked exactly as an API reply would be.
     """
     from . import agent
 
@@ -50,10 +59,13 @@ def _idea(
         print("Paste it into a chat with Claude, save the JSON it replies with as reply.json, then run:")
         print(f'  python -m edge_or_noise idea "{text}" --reply reply.json')
         return 0
+    backend = agent.OllamaBackend(local) if local else None
     if reply is not None:
         tr = agent.parse_manual_reply(text, Path(reply).read_text(encoding="utf-8"))
     else:
-        tr = agent.translate(text, client=client)
+        if backend is not None:
+            print(f"Translating with {local} on this machine (Ollama). On a CPU this can take a few minutes.")
+        tr = agent.translate(text, client=client, backend=backend)
     if not tr.expressible or tr.rule is None or tr.rule_hash is None:
         print("The rule language can't express this idea exactly, so nothing was locked:")
         for d in tr.differences:
@@ -87,7 +99,7 @@ def _idea(
         )
         print(f"\nFor commentary, paste {cp} into a chat (optional: the verdict above stands either way).")
     else:
-        note = agent.comment(tr.rule, payload, verdict, client=client)
+        note = agent.comment(tr.rule, payload, verdict, client=client, backend=backend)
         print(f"\nCommentary (from the model, not a verdict):\n{note}")
     if ok:
         print(f"\nConfirmation is yours to run, once: python -m edge_or_noise confirm {path}")
@@ -102,6 +114,13 @@ def main(argv: list[str] | None = None, client: Any = None) -> int:
     p.add_argument("--yes", action="store_true", help="idea: lock and run without asking")
     p.add_argument("--rules-dir", default="rules/agent", help="idea: where to write the rule file")
     no_api = p.add_mutually_exclusive_group()
+    no_api.add_argument(
+        "--local",
+        nargs="?",
+        const="qwen3:30b-a3b",
+        metavar="MODEL",
+        help="idea: run the model on this machine with Ollama (default qwen3:30b-a3b)",
+    )
     no_api.add_argument("--manual", action="store_true", help="idea: write a prompt to paste into a chat (no API)")
     no_api.add_argument("--reply", metavar="FILE", help="idea: run the JSON reply the chat gave (no API)")
     a = p.parse_args(argv)
@@ -116,7 +135,7 @@ def main(argv: list[str] | None = None, client: Any = None) -> int:
         cfg = load_config(a.config)
         log = TrialLog(cfg.trial_log)
         if a.command == "idea":
-            return _idea(a.rule, cfg, a.rules_dir, a.yes, client, a.manual, a.reply)
+            return _idea(a.rule, cfg, a.rules_dir, a.yes, client, a.manual, a.reply, a.local)
         if a.command == "lock":
             rule, h = load_rule(a.rule)
             log = open_log(cfg)
