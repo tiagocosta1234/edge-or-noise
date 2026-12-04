@@ -43,6 +43,11 @@ class Stats:
     baseline_margin: float = 0.0
     random_day_samples: int = 20
     seed: int = 0
+    prior_trials: int = 0
+
+    def __post_init__(self) -> None:
+        if isinstance(self.prior_trials, bool) or not isinstance(self.prior_trials, int) or self.prior_trials < 0:
+            raise ConfigError(f"stats.prior_trials must be a whole number >= 0, got {self.prior_trials!r}")
 
 
 @dataclass(frozen=True)
@@ -69,6 +74,8 @@ def config_hash(cfg: Config) -> str:
         "market": asdict(cfg.market),
         "stats": asdict(cfg.stats),
     }
+    if cfg.stats.prior_trials == 0:  # added in 0.2.0; 0 is the old behaviour, so logs from 0.1.0 stay valid
+        del body["stats"]["prior_trials"]
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 

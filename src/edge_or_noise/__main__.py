@@ -32,7 +32,9 @@ def main(argv: list[str] | None = None) -> int:
             rule, h = load_rule(a.rule)
             log = open_log(cfg)
             log.lock(rule, h)
-            print(f"locked {h[:12]} ({rule['meta']['name']}). Trials now: {log.n_trials()}")
+            prior = cfg.stats.prior_trials
+            extra = f" + {prior} prior = {log.n_trials() + prior}" if prior else ""
+            print(f"locked {h[:12]} ({rule['meta']['name']}). Trials now: {log.n_trials()}{extra}")
         elif a.command in ("discover", "confirm"):
             res = (discover if a.command == "discover" else confirm)(a.rule, cfg)
             s = res.entry["payload"]["summary"]

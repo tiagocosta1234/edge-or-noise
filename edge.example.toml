@@ -22,6 +22,7 @@ alpha = 0.05                        # two-sided, Bonferroni-corrected by the num
 baseline_margin = 0.0               # the mean must beat both baselines by at least this (primary metric)
 random_day_samples = 20             # random-days baseline: samples per trade
 seed = 0
+prior_trials = 0                    # ideas already tried on this data before this log started (raises the bar)
 
 [paths]
 trial_log = "trials.jsonl"

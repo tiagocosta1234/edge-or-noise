@@ -22,9 +22,11 @@
 3. **What gets hashed:** the *normalized* rule (all defaults filled in, sorted JSON), not the raw TOML. Changing any field, or a default in code, gives a new hash and therefore a new trial.
 4. **One primary metric, chosen by the engine:** **R** (profit / stop distance) if the rule has a stop, otherwise **basis points** of the entry price. Both are net of costs. The rule author can't pick the one that looks better.
 5. **Pass rule, as code:** discovery passes when
-   - `t ≥ bar(n_trials)`, and
+   - `t ≥ bar(n_trials + prior_trials)`, and
    - the mean beats **both** baselines by at least `baseline_margin` (in the primary metric).
 6. **The bar** is the two-sided Bonferroni critical value at level `alpha` for the *current* total number of locked trials: `z(1 − alpha / (2·n))`. That's 1.96 for 1 trial and 2.39 for 3. It is recomputed every time a report is generated, so early trials don't keep an easier test.
+
+   **Trials from before the log.** `n` also counts `stats.prior_trials` from `edge.toml`: ideas already tried on the same data before this log started, in notebooks, scripts or by eye. The setting is part of the pinned config, so it must be set before the first run and can't be lowered afterwards. It fixes the multiple-testing count only. If the *confirmation* window itself was looked at before the log started, no setting makes it held-back again: the clean fix is a confirmation window of data nobody has seen.
 7. **Confirmation is gated and runs once.** `confirm()` refuses unless the rule's latest discovery run passes **under the current bar**, that run used the **current engine version and the same data file**, and the hash has never been confirmed. The log counts how many confirmation runs the held-back data has served, and every report shows that count. The agent never receives confirmation results.
 8. **The numbers come from the log.** Run entries store the summary statistics. `report.py` reads only those.
 9. **Tamper evidence.** Each log entry stores the hash of the previous entry. `trials.verify()` detects edits, reordering and deletions anywhere except the **end** of the log. Truncating the tail leaves a valid chain, and nothing inside the log can detect that. To catch it, record the entry count and latest hash shown in every report somewhere outside the log, e.g. a commit message or a public post.
