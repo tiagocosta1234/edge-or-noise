@@ -1,0 +1,32 @@
+# Config for the six-idea demo. Copy to demo/edge.toml (gitignored) and set data.path.
+# It has its own trial log, so the demo never touches a real research log.
+
+[data]
+path = "/path/to/futures_NQ.F_1m.parquet"   # Databento NQ.F 1-minute, 2019-10 to 2026-09
+
+[market]
+symbol = "NQ"
+timezone = "America/New_York"
+rth_start = "09:30"
+rth_end = "16:00"                   # exclusive
+tick_size = 0.25
+cost_points = 1.0                   # per round trip
+min_rth_bars = 380                  # sessions with fewer RTH bars are not traded
+roll_calendar = "expiry_week"       # the gap and momentum ideas compare with the prior close
+
+[split]
+discovery = ["2019-10-01", "2023-12-31"]
+confirmation = ["2024-01-01", "2026-09-30"]
+
+[stats]
+# 2,150 variants were tried on this data by hand before the tool existed, these six ideas
+# among them. Counting them keeps the bar honest for this data: t >= 4.23 or so.
+prior_trials = 2150
+alpha = 0.05
+baseline_margin = 0.0
+random_day_samples = 20
+seed = 0
+
+[paths]
+trial_log = "demo-trials.jsonl"
+results_dir = "results"
