@@ -87,9 +87,12 @@ class TrialLog:
     def confirmations_served(self) -> int:
         return len(self.of_kind("confirmation")) + len(self.of_kind("reconfirmation"))
 
-    def bar(self, alpha: float) -> float:
-        """Two-sided Bonferroni critical t for the current number of trials (1.96 for 1, 2.39 for 3)."""
-        n = max(1, self.n_trials())
+    def bar(self, alpha: float, prior_trials: int = 0) -> float:
+        """Two-sided Bonferroni critical t for all trials so far (1.96 for 1, 2.39 for 3).
+
+        ``prior_trials`` counts ideas already tried on the same data before this log started.
+        """
+        n = max(1, self.n_trials() + prior_trials)
         return NormalDist().inv_cdf(1 - alpha / (2 * n))
 
     # ------------------------------------------------------------ writing

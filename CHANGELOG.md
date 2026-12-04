@@ -6,6 +6,11 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `stats.prior_trials` in `edge.toml`: ideas already tried on the same data before the trial log
+  started. They count towards the Bonferroni bar, and the report and `lock` show them. The setting is
+  pinned with the rest of the config. With the default of 0, trial logs from 0.1.0 stay valid.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added

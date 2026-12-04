@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .config import Config, config_hash
-from .runner import discovery_verdict
+from .runner import current_bar, discovery_verdict
 from .trials import LogError, TrialLog
 
 
@@ -22,7 +22,8 @@ def build_report(cfg: Config) -> str:
         integrity = "verified (hash chain intact)"
     except LogError as e:
         integrity = f"**BROKEN: {e}**"
-    bar = log.bar(cfg.stats.alpha)
+    bar = current_bar(log, cfg)
+    prior = cfg.stats.prior_trials
     count, head = log.head()
     pinned = log.config_hash()
     if pinned is None:
@@ -37,7 +38,9 @@ def build_report(cfg: Config) -> str:
         f"- Trial log: {integrity}; {count} entries; latest hash `{head[:16]}` "
         "(record these elsewhere to make a truncated log detectable)",
         f"- Config (split, market, stats): {cfg_line}",
-        f"- Trials locked: **{log.n_trials()}**. Significance bar now: **t ≥ {bar:.2f}** "
+        f"- Trials: **{log.n_trials() + prior}** ({log.n_trials()} locked in this log"
+        + (f" + {prior} tried on this data before it started" if prior else "")
+        + f"). Significance bar now: **t ≥ {bar:.2f}** "
         f"(two-sided, alpha {cfg.stats.alpha}, Bonferroni over all trials)",
         f"- Held-back data used: **{log.confirmations_served()}** confirmation run(s)",
         f"- Discovery {cfg.split.discovery[0]} → {cfg.split.discovery[1]}; "

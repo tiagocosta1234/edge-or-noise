@@ -61,6 +61,7 @@ What the runner enforces:
 - **Discovery can't peek.** It loads bars only up to the end of the discovery window. The split lives in `edge.toml`, not in the rule. The log is pinned to a hash of the split, market and stats settings, so editing them after the fact is refused.
 - **The metric is chosen for you.** It's R when the rule has a stop and basis points when it doesn't, so the author can't pick the one that looks better.
 - **The pass bar is code.** To pass, t must clear the two-sided Bonferroni bar for *all* trials so far, and the mean must beat both baselines: always long, and the same trades on random days.
+- **Earlier peeking counts too.** Ideas you tried on the same data before starting the log go in `stats.prior_trials`, which raises the bar. It's pinned with the rest of the config, so it can't be lowered later.
 - **Confirmation is gated and runs once.** It needs a discovery pass under the current bar, from the current engine version on the same data. A rule that passed when it was locked can fail later, as more trials raise the bar. Each rule gets one run, ever, and the report shows how many times the held-back data has been used.
 - **The log is tamper-evident.** It's append-only and hash-chained, so edits, reordering and deletions are detected, except entries removed from the end. For that, record the entry count and latest hash shown in every report somewhere else. Every run also records the engine version and a fingerprint of the data file.
 

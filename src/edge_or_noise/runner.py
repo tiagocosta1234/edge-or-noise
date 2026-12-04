@@ -124,12 +124,17 @@ def discover(rule_path: str | Path, cfg: Config) -> RunResult:
     return RunResult("discovery", h, trades, entry)
 
 
+def current_bar(log: TrialLog, cfg: Config) -> float:
+    """The pass bar: Bonferroni over the trials in this log plus ``stats.prior_trials``."""
+    return log.bar(cfg.stats.alpha, cfg.stats.prior_trials)
+
+
 def discovery_verdict(log: TrialLog, h: str, cfg: Config) -> tuple[bool, str]:
     runs = log.of_kind("discovery", h)
     if not runs:
         return False, "no discovery run"
     p = runs[-1]["payload"]
-    return passes(p["summary"], p["baselines"], log.bar(cfg.stats.alpha), cfg.stats.baseline_margin)
+    return passes(p["summary"], p["baselines"], current_bar(log, cfg), cfg.stats.baseline_margin)
 
 
 def confirm(rule_path: str | Path, cfg: Config) -> RunResult:
