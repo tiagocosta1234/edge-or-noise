@@ -25,6 +25,7 @@ def _idea(text: str, cfg: Any, rules_dir: str, yes: bool, client: Any) -> int:
     """Idea -> rule (no data) -> you approve -> lock -> discover -> commentary. Never confirms."""
     from . import agent
 
+    log = open_log(cfg)  # refuse a changed edge.toml before spending anything on the API
     tr = agent.translate(text, client=client)
     if not tr.expressible or tr.rule is None or tr.rule_hash is None:
         print("The rule language can't express this idea exactly, so nothing was locked:")
@@ -32,13 +33,14 @@ def _idea(text: str, cfg: Any, rules_dir: str, yes: bool, client: Any) -> int:
             print(f"  - {d}")
         return NOT_EXPRESSIBLE
     path = agent.write_rule(tr.rule, rules_dir, idea=text)
+    if load_rule(path)[1] != tr.rule_hash:  # discovery reads the file, so it must be the rule we lock
+        raise agent.AgentError(f"the written rule file {path} doesn't load back to the same rule")
     print(f"Rule written to {path}:\n")
     print(agent.to_toml(tr.rule))
     if tr.differences:
         print("Where the rule differs from the idea, or fills in something it left open:")
         for d in tr.differences:
             print(f"  - {d}")
-    log = open_log(cfg)
     prior = cfg.stats.prior_trials
     print(f"\nLocking adds a trial for good: {log.n_trials() + prior} now, {log.n_trials() + prior + 1} after.")
     if not yes and input("Lock it and run discovery? [y/N] ").strip().lower() not in ("y", "yes"):
