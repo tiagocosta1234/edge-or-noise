@@ -137,16 +137,16 @@ def to_rule(raw_rule: dict[str, Any]) -> dict[str, Any]:
 RULE_FORMAT_DOC = """\
 A rule trades one market in the regular session (times are exchange local time, 24h "HH:MM").
 
-signal.type "direction_since": at entry_time, compare the price now with the price at anchor_time.
-  Up -> long, down -> short, flat -> no trade. Entry is the open of the bar starting at entry_time.
+signal.type "direction_since": compare the open of the bar at entry_time with the open of the bar at
+  anchor_time (same day). Up -> long, down -> short, flat -> no trade. Entry is at that entry_time open.
   signal.direction: "both", or "long"/"short" to take only that side.
 exit.time: leave at the close of the last bar at or before this time (same day).
 exit.stop.type:
   "none"
   "points": a fixed distance in price points (field: points)
   "range_fraction": fraction x the average regular-session high-low range of the previous
-     lookback_days sessions (fields: fraction, lookback_days)
-  "anchor": the stop sits at the anchor_time price
+     lookback_days sessions, today excluded (fields: fraction, lookback_days)
+  "anchor": the stop sits at the anchor_time open
 exit.target.type: "none", or "r_multiple" (field: r), a target r times the stop distance. Needs a stop.
 Unused fields must be null.
 
@@ -229,13 +229,15 @@ class Translation:
     rule_hash: str | None
     attempts: int
     request_ids: list[str] = field(default_factory=list)
+    served_by: list[str] = field(default_factory=list)
 
     def provenance(self) -> dict[str, Any]:
         """What goes into the lock entry: the idea, the model's caveats, and how the rule was produced."""
         return {
             "idea": self.idea,
             "differences_from_idea": self.differences,
-            "model": MODEL,
+            "model_requested": MODEL,
+            "served_by": self.served_by,  # differs from MODEL when a server-side fallback answered
             "attempts": self.attempts,
             "request_ids": self.request_ids,
         }
@@ -246,16 +248,18 @@ def translate(idea: str, client: Client | None = None, max_attempts: int = MAX_A
     client = client or default_client()
     messages: list[dict[str, Any]] = [{"role": "user", "content": f"Idea:\n{idea}"}]
     ids: list[str] = []
+    models: list[str] = []
     for attempt in range(1, max_attempts + 1):
         resp = _request(client, SYSTEM_TRANSLATE, messages, "high", output_schema())
         ids.append(str(getattr(resp, "_request_id", None) or ""))
+        models.append(str(getattr(resp, "model", None) or ""))
         try:
             out = json.loads(_text(resp))
         except json.JSONDecodeError as e:
             raise AgentError(f"the model's reply wasn't valid JSON: {e}") from e
         diffs = [str(d) for d in out.get("differences_from_idea", [])]
         if not out.get("expressible"):
-            return Translation(idea, False, diffs, None, None, attempt, ids)
+            return Translation(idea, False, diffs, None, None, attempt, ids, models)
         try:
             rule = to_rule(out["rule"])
         except (RuleError, KeyError, TypeError) as e:
@@ -264,14 +268,29 @@ def translate(idea: str, client: Client | None = None, max_attempts: int = MAX_A
                 {"role": "user", "content": f"That rule is invalid: {e}. Return a corrected one."},
             ]
             continue
-        return Translation(idea, True, diffs, rule, rule_hash(rule), attempt, ids)
+        return Translation(idea, True, diffs, rule, rule_hash(rule), attempt, ids, models)
     raise AgentError(f"no valid rule after {max_attempts} attempts")
 
 
+# The only parts of a discovery payload the model may see. Leaves out the data file's path and the engine
+# version, which say nothing about the result and may be private.
+COMMENT_FIELDS = (
+    "window",
+    "metric",
+    "summary",
+    "gross_summary",
+    "baselines",
+    "by_year",
+    "cost_points",
+    "data_warnings",
+)
+
+
 def comment(rule: dict[str, Any], discovery_payload: dict[str, Any], verdict: str, client: Client | None = None) -> str:
-    """Commentary on one discovery run. Gets that run's logged payload only: never confirmation results."""
+    """Commentary on one discovery run. Gets an allowlisted part of that run's payload: never confirmation."""
     client = client or default_client()
-    body = json.dumps({"rule": rule, "verdict": verdict, "discovery": discovery_payload}, indent=1, default=str)
+    shown = {k: discovery_payload[k] for k in COMMENT_FIELDS if k in discovery_payload}
+    body = json.dumps({"rule": rule, "verdict": verdict, "discovery": shown}, indent=1, default=str)
     resp = _request(client, SYSTEM_COMMENT, [{"role": "user", "content": body}], "medium")
     return _text(resp).strip()
 
@@ -292,7 +311,8 @@ def _toml_value(v: Any) -> str:
 def to_toml(rule: dict[str, Any], idea: str = "") -> str:
     """Write a normalized rule as a rule file. ``load_rule`` on the result gives back the same hash."""
     lines = ["# Rule file written by the edge-or-noise agent. Once locked, any change is a new trial."]
-    lines += [f"# Idea: {line}" for line in idea.strip().splitlines()]
+    printable = "".join(c if c.isprintable() or c == "\n" else " " for c in idea.strip())
+    lines += [f"# Idea: {line}" for line in printable.splitlines()]
     for section in ("meta", "signal", "exit"):
         lines += ["", f"[{section}]"]
         lines += [f"{k} = {_toml_value(v)}" for k, v in rule[section].items()]

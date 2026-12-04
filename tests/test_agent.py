@@ -17,9 +17,12 @@ H3_IDEA = "At noon, trade in the direction of the move since the 09:30 open, and
 H3_HASH = "9b2b3acec1578714b32dccc56fbf9d19e9cedf904a02fdf0934bfaa1bcb1505d"
 
 
-def _reply(text, stop_reason="end_turn"):
+def _reply(text, stop_reason="end_turn", model="claude-opus-5-5"):
     return SimpleNamespace(
-        stop_reason=stop_reason, content=[SimpleNamespace(type="text", text=text)], _request_id="req_test"
+        stop_reason=stop_reason,
+        content=[SimpleNamespace(type="text", text=text)],
+        _request_id="req_test",
+        model=model,
     )
 
 
@@ -140,6 +143,23 @@ def test_translate_h3_gives_the_hand_written_rule(h3):
     assert strip(tr.rule) == strip(rule)
     assert tr.rule["meta"]["author"] == "agent"
     assert tr.provenance()["idea"] == H3_IDEA
+    assert tr.provenance()["served_by"] == ["claude-opus-5-5"]
+
+
+def test_provenance_records_a_fallback_model(h3):
+    tr = agent.translate(H3_IDEA, client=FakeClient(_translation(h3[0])))
+    tr2 = agent.translate(
+        H3_IDEA,
+        client=FakeClient(SimpleNamespace(**{**vars(_translation(h3[0])), "model": "claude-opus-4-8"})),
+    )
+    assert tr.provenance()["served_by"] == ["claude-opus-5-5"]
+    assert tr2.provenance()["served_by"] == ["claude-opus-4-8"]
+    assert tr2.provenance()["model_requested"] == agent.MODEL
+
+
+def test_control_characters_in_the_idea_still_give_a_loadable_file(tmp_path, h3):
+    path = agent.write_rule(h3[0], tmp_path, idea="tab\there, bell\x07, nul\x00, done\rreturn")
+    assert load_rule(path)[1] == h3[1]
 
 
 def test_translate_request_holds_only_the_idea(h3):
@@ -217,7 +237,11 @@ def test_idea_command_full_flow(tmp_path, capsys):
 
     body = json.loads(client.requests[1]["messages"][0]["content"])
     assert set(body) == {"rule", "verdict", "discovery"}
+    assert set(body["discovery"]) <= set(agent.COMMENT_FIELDS)  # no data path, no engine version
     assert body["discovery"]["window"] == ["2020-01-01", "2020-12-31"]  # the discovery window only
+    for req in client.requests:
+        blob = json.dumps(req, default=str)
+        assert "parquet" not in blob and str(tmp_path) not in blob and str(tmp_path).replace("\\", "/") not in blob
 
 
 def test_idea_command_asks_before_locking(tmp_path, monkeypatch, capsys):
