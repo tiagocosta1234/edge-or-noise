@@ -68,7 +68,7 @@ It checks:
 With a roll-free reference (e.g. the cash index), it also finds contract-roll jumps in an unadjusted continuous futures series. Those silently corrupt any idea that compares one day's close with the next day's open. Given a second feed of the same contract, it checks that the two agree.
 
 On 7 years of real NQ 1-minute data, it found:
-- 5 quarterly roll jumps of about 1%
+- 5 quarterly roll jumps of about 1% (in the stretches the reference covers; it lists its own holes)
 - 8 unexpected data gaps
 - 66 bad prints off the tick grid
 - 94% agreement within 4 ticks with an independent broker feed, with no systematic offset
