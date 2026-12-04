@@ -1,0 +1,28 @@
+# Copy to edge.toml (gitignored) and point it at your own data.
+# The split lives HERE, not in rule files, so a rule can't move it.
+
+[data]
+path = "data/NQ_1m.parquet"        # columns: ts (UTC, bar start), open, high, low, close, volume
+
+[market]
+symbol = "NQ"
+timezone = "America/New_York"
+rth_start = "09:30"
+rth_end = "16:00"                   # exclusive
+tick_size = 0.25
+cost_points = 1.0                   # per round trip
+min_rth_bars = 380                  # sessions with fewer RTH bars are not traded
+
+[split]
+discovery = ["2019-10-01", "2023-12-31"]
+confirmation = ["2024-01-01", "2026-09-30"]
+
+[stats]
+alpha = 0.05                        # two-sided, Bonferroni-corrected by the number of trials
+baseline_margin = 0.0               # the mean must beat both baselines by at least this (primary metric)
+random_day_samples = 20             # random-days baseline: samples per trade
+seed = 0
+
+[paths]
+trial_log = "trials.jsonl"
+results_dir = "results"

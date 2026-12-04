@@ -1,0 +1,68 @@
+"""Project configuration (edge.toml). Holds the discovery/confirmation split, so rule files can't move it."""
+from __future__ import annotations
+
+import tomllib
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Market:
+    symbol: str = "NQ"
+    timezone: str = "America/New_York"
+    rth_start: str = "09:30"
+    rth_end: str = "16:00"
+    tick_size: float = 0.25
+    cost_points: float = 1.0
+    min_rth_bars: int = 380
+
+
+@dataclass(frozen=True)
+class Split:
+    discovery: tuple[date, date]
+    confirmation: tuple[date, date]
+
+    def __post_init__(self):
+        d0, d1 = self.discovery
+        c0, c1 = self.confirmation
+        if not (d0 <= d1 < c0 <= c1):
+            raise ValueError("split must be: discovery start <= discovery end < confirmation start <= end")
+
+
+@dataclass(frozen=True)
+class Stats:
+    alpha: float = 0.05
+    baseline_margin: float = 0.0
+    random_day_samples: int = 20
+    seed: int = 0
+
+
+@dataclass(frozen=True)
+class Config:
+    data_path: Path
+    market: Market
+    split: Split
+    stats: Stats
+    trial_log: Path
+    results_dir: Path
+
+
+def _date(s: str) -> date:
+    return date.fromisoformat(s)
+
+
+def load_config(path: str | Path = "edge.toml") -> Config:
+    path = Path(path)
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    base = path.parent
+    sp = raw["split"]
+    paths = raw.get("paths", {})
+    return Config(
+        data_path=(base / raw["data"]["path"]),
+        market=Market(**raw.get("market", {})),
+        split=Split(discovery=tuple(map(_date, sp["discovery"])), confirmation=tuple(map(_date, sp["confirmation"]))),
+        stats=Stats(**raw.get("stats", {})),
+        trial_log=base / paths.get("trial_log", "trials.jsonl"),
+        results_dir=base / paths.get("results_dir", "results"),
+    )

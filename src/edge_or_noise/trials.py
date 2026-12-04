@@ -1,1 +1,91 @@
-"""Append-only trial log; sets the significance bar for the number of trials."""
+"""Append-only, hash-chained trial log (JSON lines).
+
+Every lock and every run is an entry. Each entry stores the hash of the previous one, so
+editing, deleting or reordering entries is detectable with ``verify()``.
+
+Entry kinds: ``lock``, ``discovery``, ``confirmation``, ``reconfirmation``.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from statistics import NormalDist
+
+GENESIS = "0" * 64
+
+
+class LogError(RuntimeError):
+    pass
+
+
+def _entry_hash(entry: dict) -> str:
+    body = {k: v for k, v in entry.items() if k != "entry_hash"}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+class TrialLog:
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+
+    # ------------------------------------------------------------ reading
+    def entries(self) -> list[dict]:
+        if not self.path.exists():
+            return []
+        with self.path.open(encoding="utf-8") as f:
+            return [json.loads(line) for line in f if line.strip()]
+
+    def verify(self) -> None:
+        """Raise LogError if the chain is broken (edited, deleted or reordered entries)."""
+        prev = GENESIS
+        for i, e in enumerate(self.entries()):
+            if e.get("seq") != i:
+                raise LogError(f"entry {i}: sequence number {e.get('seq')} (deleted or reordered entries)")
+            if e.get("prev_hash") != prev:
+                raise LogError(f"entry {i}: broken chain (an earlier entry was changed or removed)")
+            if _entry_hash(e) != e.get("entry_hash"):
+                raise LogError(f"entry {i}: contents were edited")
+            prev = e["entry_hash"]
+
+    def of_kind(self, kind: str, rule_hash: str | None = None) -> list[dict]:
+        return [e for e in self.entries() if e["kind"] == kind and (rule_hash is None or e["rule_hash"] == rule_hash)]
+
+    def is_locked(self, rule_hash: str) -> bool:
+        return bool(self.of_kind("lock", rule_hash))
+
+    def n_trials(self) -> int:
+        """Number of distinct locked rules: the multiple-testing count."""
+        return len({e["rule_hash"] for e in self.of_kind("lock")})
+
+    def confirmations_served(self) -> int:
+        return len(self.of_kind("confirmation")) + len(self.of_kind("reconfirmation"))
+
+    def bar(self, alpha: float) -> float:
+        """Two-sided Bonferroni critical t for the current number of trials (1.96 for 1, 2.39 for 3)."""
+        n = max(1, self.n_trials())
+        return NormalDist().inv_cdf(1 - alpha / (2 * n))
+
+    # ------------------------------------------------------------ writing
+    def append(self, kind: str, rule_hash: str, payload: dict) -> dict:
+        self.verify()
+        existing = self.entries()
+        entry = {
+            "seq": len(existing),
+            "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "kind": kind,
+            "rule_hash": rule_hash,
+            "payload": payload,
+            "prev_hash": existing[-1]["entry_hash"] if existing else GENESIS,
+        }
+        entry["entry_hash"] = _entry_hash(entry)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, sort_keys=True) + "\n")
+        return entry
+
+    def lock(self, rule: dict, rule_hash: str) -> dict:
+        """Record a rule before any data is loaded. Locking the same rule twice is a no-op."""
+        if self.is_locked(rule_hash):
+            return self.of_kind("lock", rule_hash)[0]
+        return self.append("lock", rule_hash, {"rule": rule})

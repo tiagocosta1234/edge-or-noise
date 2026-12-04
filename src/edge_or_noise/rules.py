@@ -1,1 +1,115 @@
-"""Parse, validate and lock rule files (hash + timestamp) before any data is touched."""
+"""Rule files: parse, fill in defaults, validate, and hash.
+
+The hash covers the *normalized* rule (every default filled in, sorted JSON), so changing any
+field, or a default in this file, gives a new hash, and therefore a new trial.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import re
+import tomllib
+from pathlib import Path
+
+RULE_FORMAT = 1
+SIGNAL_TYPES = {"direction_since": {"anchor_time", "entry_time"}}
+STOP_TYPES = {"none": set(), "points": {"points"}, "range_fraction": {"fraction", "lookback_days"}, "anchor": set()}
+TARGET_TYPES = {"none": set(), "r_multiple": {"r"}}
+DIRECTIONS = {"both", "long", "short"}
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+DEFAULTS = {
+    "meta": {"name": "", "hypothesis": "", "author": "human"},
+    "signal": {"direction": "both"},
+    "exit": {"time": "15:59", "stop": {"type": "none"}, "target": {"type": "none"}},
+}
+
+
+class RuleError(ValueError):
+    pass
+
+
+def _merge(defaults: dict, given: dict) -> dict:
+    out = copy.deepcopy(defaults)
+    for k, v in given.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+def _time(value, where: str) -> str:
+    if not isinstance(value, str) or not _HHMM.match(value):
+        raise RuleError(f"{where} must be a time like '09:30', got {value!r}")
+    return value
+
+
+def _typed(block: dict, allowed: dict, where: str) -> dict:
+    t = block.get("type")
+    if t not in allowed:
+        raise RuleError(f"{where}.type must be one of {sorted(allowed)}, got {t!r}")
+    extra = set(block) - allowed[t] - {"type"}
+    missing = allowed[t] - set(block)
+    if extra or missing:
+        raise RuleError(f"{where} ({t}): missing {sorted(missing)}, unexpected {sorted(extra)}")
+    return block
+
+
+def normalize(raw: dict) -> dict:
+    """Fill in defaults and validate. Returns the canonical rule dict."""
+    unknown = set(raw) - {"meta", "signal", "exit"}
+    if unknown:
+        raise RuleError(f"unknown sections {sorted(unknown)} (market and split belong in edge.toml)")
+    rule = _merge(DEFAULTS, raw)
+    rule["format"] = RULE_FORMAT
+
+    sig = rule["signal"]
+    st = sig.get("type")
+    if st not in SIGNAL_TYPES:
+        raise RuleError(f"signal.type must be one of {sorted(SIGNAL_TYPES)}, got {st!r}")
+    extra = set(sig) - SIGNAL_TYPES[st] - {"type", "direction"}
+    missing = SIGNAL_TYPES[st] - set(sig)
+    if extra or missing:
+        raise RuleError(f"signal ({st}): missing {sorted(missing)}, unexpected {sorted(extra)}")
+    if sig["direction"] not in DIRECTIONS:
+        raise RuleError(f"signal.direction must be one of {sorted(DIRECTIONS)}")
+    for k in ("anchor_time", "entry_time"):
+        _time(sig[k], f"signal.{k}")
+    if not sig["anchor_time"] < sig["entry_time"]:
+        raise RuleError("signal.anchor_time must be before signal.entry_time")
+
+    ex = rule["exit"]
+    _time(ex["time"], "exit.time")
+    if not sig["entry_time"] < ex["time"]:
+        raise RuleError("exit.time must be after signal.entry_time")
+    stop = _typed(ex["stop"], STOP_TYPES, "exit.stop")
+    target = _typed(ex["target"], TARGET_TYPES, "exit.target")
+    if stop["type"] == "points" and not stop["points"] > 0:
+        raise RuleError("exit.stop.points must be > 0")
+    if stop["type"] == "range_fraction":
+        if not stop["fraction"] > 0 or int(stop["lookback_days"]) < 1:
+            raise RuleError("exit.stop: fraction must be > 0 and lookback_days >= 1")
+        stop["lookback_days"] = int(stop["lookback_days"])
+    if target["type"] != "none":
+        if stop["type"] == "none":
+            raise RuleError("an R-multiple target needs a stop")
+        if not target["r"] > 0:
+            raise RuleError("exit.target.r must be > 0")
+    return rule
+
+
+def rule_hash(rule: dict) -> str:
+    canonical = json.dumps(rule, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def load_rule(path: str | Path) -> tuple[dict, str]:
+    raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+    rule = normalize(raw)
+    return rule, rule_hash(rule)
+
+
+def has_stop(rule: dict) -> bool:
+    return rule["exit"]["stop"]["type"] != "none"
