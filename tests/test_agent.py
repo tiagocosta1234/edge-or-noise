@@ -306,3 +306,70 @@ def test_other_exceptions_are_not_hidden():
 def test_invalid_json_is_an_agent_error():
     with pytest.raises(agent.AgentError, match="valid JSON"):
         agent.translate(H3_IDEA, client=FakeClient(_reply("not json")))
+
+
+# ------------------------------------------------------------------ manual mode (no API)
+def _manual_reply(rule):
+    return json.loads(_translation(rule).content[0].text)
+
+
+def test_manual_prompt_holds_the_idea_and_schema_only():
+    text = agent.manual_prompt(H3_IDEA)
+    assert H3_IDEA in text and '"differences_from_idea"' in text
+    for word in ("summary", "baseline", "parquet", "confirmation"):
+        assert word not in text.lower()
+
+
+def test_manual_reply_in_a_code_fence_is_accepted(h3):
+    reply = "```json\n" + json.dumps(_manual_reply(h3[0])) + "\n```"
+    tr = agent.parse_manual_reply(H3_IDEA, reply)
+    assert tr.expressible and tr.source == "manual"
+    assert tr.provenance()["source"] == "manual" and "model_requested" not in tr.provenance()
+
+
+@pytest.mark.parametrize(
+    ("reply", "message"),
+    [("not json", "isn't valid JSON"), ('{"expressible": true, "rule": {}}', "Paste this error back")],
+)
+def test_manual_reply_errors_say_what_to_do(reply, message):
+    with pytest.raises(agent.AgentError, match=message):
+        agent.parse_manual_reply(H3_IDEA, reply)
+
+
+def test_idea_manual_writes_a_prompt_and_locks_nothing(tmp_path, capsys):
+    cfg_path, _ = _project(tmp_path)
+    argv = ["idea", H3_IDEA, "--manual", "--config", str(cfg_path), "--rules-dir", str(tmp_path / "rules")]
+    assert main(argv) == 0
+    (prompt,) = (tmp_path / "rules").glob("prompt-*.md")
+    assert H3_IDEA in prompt.read_text(encoding="utf-8")
+    assert "--reply reply.json" in capsys.readouterr().out
+    assert _lock_entries(tmp_path) == []
+
+
+def test_idea_reply_runs_without_any_client(tmp_path, capsys):
+    cfg_path, rule = _project(tmp_path)
+    reply = tmp_path / "reply.json"
+    reply.write_text(json.dumps(_manual_reply(rule)), encoding="utf-8")
+    rules = tmp_path / "rules"
+    argv = ["idea", H3_IDEA, "--reply", str(reply), "--yes", "--config", str(cfg_path), "--rules-dir", str(rules)]
+    assert main(argv, client=None) == 0  # no client: an API call would fail
+    assert "Verdict (decided by code): FAIL" in capsys.readouterr().out
+    (lock,) = _lock_entries(tmp_path)
+    assert lock["payload"]["provenance"]["source"] == "manual"
+    (cp,) = rules.glob("commentary-prompt-*.md")
+    text = cp.read_text(encoding="utf-8")
+    assert "parquet" not in text and str(tmp_path) not in text and '"summary"' in text
+
+
+def test_idea_reply_that_cant_be_expressed_locks_nothing(tmp_path):
+    cfg_path, _ = _project(tmp_path)
+    reply = tmp_path / "reply.json"
+    reply.write_text(json.dumps({"expressible": False, "differences_from_idea": ["needs an EMA"], "rule": None}))
+    argv = ["idea", "EMA pullback", "--reply", str(reply), "--config", str(cfg_path)]
+    assert main(argv) == 3
+    assert _lock_entries(tmp_path) == []
+
+
+def test_manual_and_reply_cant_be_combined(tmp_path):
+    with pytest.raises(SystemExit):
+        main(["idea", H3_IDEA, "--manual", "--reply", "x.json"])

@@ -240,17 +240,36 @@ class Translation:
     attempts: int
     request_ids: list[str] = field(default_factory=list)
     served_by: list[str] = field(default_factory=list)
+    source: str = "api"  # "api", or "manual" when the reply was pasted from a chat by hand
 
     def provenance(self) -> dict[str, Any]:
         """What goes into the lock entry: the idea, the model's caveats, and how the rule was produced."""
+        if self.source == "manual":
+            return {
+                "idea": self.idea,
+                "differences_from_idea": self.differences,
+                "source": "manual",
+                "note": "reply pasted by hand from a chat; the model and its inputs can't be verified",
+            }
         return {
             "idea": self.idea,
             "differences_from_idea": self.differences,
+            "source": "api",
             "model_requested": MODEL,
             "served_by": self.served_by,  # differs from MODEL when a server-side fallback answered
             "attempts": self.attempts,
             "request_ids": self.request_ids,
         }
+
+
+def _check_reply(out: Any) -> tuple[bool, list[str], dict[str, Any] | None]:
+    """(expressible, differences, normalized rule or None). Raises RuleError, KeyError or TypeError if invalid."""
+    if not isinstance(out, dict):
+        raise TypeError("the reply must be a JSON object")
+    diffs = [str(d) for d in out.get("differences_from_idea", [])]
+    if not out.get("expressible"):
+        return False, diffs, None
+    return True, diffs, to_rule(out["rule"])
 
 
 def translate(idea: str, client: Client | None = None, max_attempts: int = MAX_ATTEMPTS) -> Translation:
@@ -267,19 +286,61 @@ def translate(idea: str, client: Client | None = None, max_attempts: int = MAX_A
             out = json.loads(_text(resp))
         except json.JSONDecodeError as e:
             raise AgentError(f"the model's reply wasn't valid JSON: {e}") from e
-        diffs = [str(d) for d in out.get("differences_from_idea", [])]
-        if not out.get("expressible"):
-            return Translation(idea, False, diffs, None, None, attempt, ids, models)
         try:
-            rule = to_rule(out["rule"])
+            ok, diffs, rule = _check_reply(out)
         except (RuleError, KeyError, TypeError) as e:
             messages += [
                 {"role": "assistant", "content": resp.content},
                 {"role": "user", "content": f"That rule is invalid: {e}. Return a corrected one."},
             ]
             continue
+        if not ok or rule is None:
+            return Translation(idea, False, diffs, None, None, attempt, ids, models)
         return Translation(idea, True, diffs, rule, rule_hash(rule), attempt, ids, models)
     raise AgentError(f"no valid rule after {max_attempts} attempts")
+
+
+# ------------------------------------------------------------------ manual mode (no API)
+def manual_prompt(idea: str) -> str:
+    """The translation request as text to paste into a chat, for use without API credits.
+
+    Same instructions and schema as the API request. A chat doesn't enforce the schema, so the reply is
+    checked by ``parse_manual_reply`` exactly as an API reply is.
+    """
+    schema = json.dumps(output_schema(), indent=1)
+    return (
+        f"{SYSTEM_TRANSLATE}\n\nIdea:\n{idea}\n\n"
+        "Reply with ONE JSON object and nothing else (no code fence, no commentary). It must match this "
+        f"JSON schema, with null for every field the rule doesn't use:\n\n{schema}\n"
+    )
+
+
+def _strip_fence(text: str) -> str:
+    t = text.strip()
+    if t.startswith("```"):
+        t = t.split("\n", 1)[1] if "\n" in t else ""
+        t = t.rsplit("```", 1)[0]
+    return t.strip()
+
+
+def parse_manual_reply(idea: str, text: str) -> Translation:
+    """Check a reply pasted by hand. An invalid one is an AgentError whose message can be pasted back."""
+    try:
+        out = json.loads(_strip_fence(text))
+    except json.JSONDecodeError as e:
+        raise AgentError(f"the reply isn't valid JSON ({e}). Ask the chat for only the JSON object.") from e
+    try:
+        ok, diffs, rule = _check_reply(out)
+    except (RuleError, KeyError, TypeError) as e:
+        raise AgentError(f"that rule is invalid: {e}. Paste this error back into the chat and ask again.") from e
+    if not ok or rule is None:
+        return Translation(idea, False, diffs, None, None, 1, source="manual")
+    return Translation(idea, True, diffs, rule, rule_hash(rule), 1, source="manual")
+
+
+def comment_prompt(rule: dict[str, Any], discovery_payload: dict[str, Any], verdict: str) -> str:
+    """The commentary request as text to paste into a chat. Same allowlisted inputs as ``comment``."""
+    return f"{SYSTEM_COMMENT}\n\n{_comment_body(rule, discovery_payload, verdict)}\n"
 
 
 # The only parts of a discovery payload the model may see. Leaves out the data file's path and the engine
@@ -299,10 +360,14 @@ COMMENT_FIELDS = (
 def comment(rule: dict[str, Any], discovery_payload: dict[str, Any], verdict: str, client: Client | None = None) -> str:
     """Commentary on one discovery run. Gets an allowlisted part of that run's payload: never confirmation."""
     client = client or default_client()
-    shown = {k: discovery_payload[k] for k in COMMENT_FIELDS if k in discovery_payload}
-    body = json.dumps({"rule": rule, "verdict": verdict, "discovery": shown}, indent=1, default=str)
+    body = _comment_body(rule, discovery_payload, verdict)
     resp = _request(client, SYSTEM_COMMENT, [{"role": "user", "content": body}], "medium")
     return _text(resp).strip()
+
+
+def _comment_body(rule: dict[str, Any], discovery_payload: dict[str, Any], verdict: str) -> str:
+    shown = {k: discovery_payload[k] for k in COMMENT_FIELDS if k in discovery_payload}
+    return json.dumps({"rule": rule, "verdict": verdict, "discovery": shown}, indent=1, default=str)
 
 
 # ------------------------------------------------------------------ rule files
