@@ -15,7 +15,13 @@ from pathlib import Path
 from typing import Any
 
 RULE_FORMAT = 1
-SIGNAL_TYPES = {"direction_since": {"anchor_time", "entry_time"}}
+SIGNAL_TYPES = {
+    "direction_since": {"anchor_time", "entry_time"},
+    "direction_vs_prior_close": {"signal_time", "entry_time", "fade", "min_move_pct"},
+}
+# Signals that compare prices across sessions. They need market.roll_calendar, because a contract roll in
+# an unadjusted continuous series looks like a real overnight move.
+CROSS_SESSION_TYPES = {"direction_vs_prior_close"}
 STOP_TYPES = {"none": set(), "points": {"points"}, "range_fraction": {"fraction", "lookback_days"}, "anchor": set()}
 TARGET_TYPES = {"none": set(), "r_multiple": {"r"}}
 DIRECTIONS = {"both", "long", "short"}
@@ -81,10 +87,22 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
         raise RuleError(f"signal ({st}): missing {sorted(missing)}, unexpected {sorted(extra)}")
     if sig["direction"] not in DIRECTIONS:
         raise RuleError(f"signal.direction must be one of {sorted(DIRECTIONS)}")
-    for k in ("anchor_time", "entry_time"):
-        _time(sig[k], f"signal.{k}")
-    if not sig["anchor_time"] < sig["entry_time"]:
-        raise RuleError("signal.anchor_time must be before signal.entry_time")
+    if st == "direction_since":
+        for k in ("anchor_time", "entry_time"):
+            _time(sig[k], f"signal.{k}")
+        if not sig["anchor_time"] < sig["entry_time"]:
+            raise RuleError("signal.anchor_time must be before signal.entry_time")
+    else:  # direction_vs_prior_close
+        for k in ("signal_time", "entry_time"):
+            _time(sig[k], f"signal.{k}")
+        if not sig["signal_time"] <= sig["entry_time"]:
+            raise RuleError("signal.signal_time must be at or before signal.entry_time")
+        if not isinstance(sig["fade"], bool):
+            raise RuleError(f"signal.fade must be true or false, got {sig['fade']!r}")
+        m = sig["min_move_pct"]
+        if isinstance(m, bool) or not isinstance(m, int | float) or not m >= 0:
+            raise RuleError(f"signal.min_move_pct must be a number >= 0, got {m!r}")
+        sig["min_move_pct"] = float(m)  # 0 and 0.0 must hash the same
 
     ex = rule["exit"]
     _time(ex["time"], "exit.time")

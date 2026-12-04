@@ -19,7 +19,7 @@ from .baselines import always_long, random_days
 from .config import Config, config_hash
 from .data import Sessions, fingerprint, load_bars
 from .engine import run_rule
-from .rules import has_stop, load_rule
+from .rules import CROSS_SESSION_TYPES, has_stop, load_rule
 from .stats import by_year, passes, summarize
 from .trials import LogError, TrialLog
 from .validate import MarketSpec, validate
@@ -84,7 +84,10 @@ def _run(
         raise Refused("data failed validation:\n" + report.to_markdown())
     sessions = Sessions(bars, cfg.market)
     cost = cfg.market.cost_points
-    trades = run_rule(rule, sessions, window[0], window[1], cost)
+    skip: set[date] | None = None
+    if rule["signal"]["type"] in CROSS_SESSION_TYPES:
+        skip = sessions.roll_days(cfg.market.roll_calendar)
+    trades = run_rule(rule, sessions, window[0], window[1], cost, skip)
     m = metric_for(rule)
     bl = {
         "always_long": summarize(always_long(trades, rule, sessions, cost)[m]),
@@ -108,13 +111,26 @@ def _run(
         "data": fingerprint(cfg.data_path),
         "data_warnings": sorted({f.check for f in report.by_severity("warn")}),
     }
+    if skip is not None:
+        skipped = sorted(d for d in sessions.tradable(window[0], window[1]) if d in skip)
+        payload["roll_calendar"] = cfg.market.roll_calendar
+        payload["roll_days_skipped"] = [d.isoformat() for d in skipped]
     cfg.results_dir.mkdir(parents=True, exist_ok=True)
     trades.to_csv(cfg.results_dir / f"{h[:12]}_{kind}.csv", index=False)
     return trades, payload
 
 
+def _check_rolls(rule: dict[str, Any], cfg: Config) -> None:
+    if rule["signal"]["type"] in CROSS_SESSION_TYPES and cfg.market.roll_calendar == "":
+        raise Refused(
+            f"{rule['signal']['type']} compares prices across sessions, so a contract roll in the data would look "
+            'like a real move. Set market.roll_calendar in edge.toml ("expiry_week", or "none" for adjusted data).'
+        )
+
+
 def discover(rule_path: str | Path, cfg: Config) -> RunResult:
     rule, h = load_rule(rule_path)
+    _check_rolls(rule, cfg)
     log = open_log(cfg)
     if not log.is_locked(h):
         raise Refused(f"rule {h[:12]} is not locked. Lock it first (python -m edge_or_noise lock {rule_path})")
@@ -139,6 +155,7 @@ def discovery_verdict(log: TrialLog, h: str, cfg: Config) -> tuple[bool, str]:
 
 def confirm(rule_path: str | Path, cfg: Config) -> RunResult:
     rule, h = load_rule(rule_path)
+    _check_rolls(rule, cfg)
     log = open_log(cfg)
     if not log.is_locked(h):
         raise Refused(f"rule {h[:12]} is not locked")

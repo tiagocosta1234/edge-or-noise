@@ -7,6 +7,13 @@ All notable changes to this project are listed here. The format follows
 ## [Unreleased]
 
 ### Added
+- Signal type `direction_vs_prior_close`: the move from the previous session's close to `signal_time`,
+  followed or faded, with an optional minimum move, entering at `entry_time`. It expresses gap fades and
+  overnight momentum. Example rules for the original H1 and H2 ideas are in `examples/rules/`.
+- `market.roll_calendar` (`"expiry_week"` or `"none"`). Signals that compare prices across sessions refuse
+  to run without it, and every run records the roll days it skipped; the report shows the count. While
+  unset, it's left out of the config hash, so existing trial logs keep matching.
+- Tests reproducing the hand-run H1 and H2 studies on real data, run locally when the data is present.
 - The agent: `python -m edge_or_noise idea "..."` turns a plain-English idea into a rule file with
   Claude (`claude-opus-5-5`), shows how the rule differs from the idea, asks before locking, then runs
   discovery and adds commentary. The model sees no market data when translating and no confirmation

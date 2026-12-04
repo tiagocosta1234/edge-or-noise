@@ -46,7 +46,7 @@ The run stays in the log: it is never deleted or edited. The fix ships as a new 
 
 Parquet or CSV with columns `ts, open, high, low, close, volume`. `ts` is a UTC timestamp, one row per 1-minute bar, and the bar is labelled at its **start**. Minutes with no trades may be missing. The loader converts to exchange time with `tz_convert` (never a fixed offset, so daylight saving time is handled).
 
-## Simulation conventions (v0.1)
+## Simulation conventions
 
 - **Sessions:** only sessions with at least `min_rth_bars` regular-hours bars are traded. Half-days and sessions with missing data are skipped. Lookbacks such as the daily-range average use **all** sessions, shifted by one day, so they never include the trade day.
 - **Prices at a time:** the open of the 1-minute bar that *starts* at that time. If that bar is missing, the day is skipped.
@@ -55,13 +55,18 @@ Parquet or CSV with columns `ts, open, high, low, close, volume`. `ts` is a UTC 
 - **Time exit:** the close of the last regular-hours bar at or before the exit time.
 - **Cost:** a fixed number of points per round trip, from the config.
 - **Zero signal:** days where the signal has no direction (e.g. the price is exactly unchanged) are skipped.
+- **Prior close:** the close of the last regular-hours bar of the previous session that has any regular-hours bars, half-days included. It's the real prior close even when that session isn't traded.
+- **Contract rolls:** an unadjusted continuous futures series jumps when it switches contract, and the jump lands between one session's close and the next session's open. Signals that compare prices across sessions (`direction_vs_prior_close`) refuse to run until `market.roll_calendar` is set:
+  - `"expiry_week"` skips Monday to Friday of the week of the third Friday of March, June, September and December. Checked on NQ against a roll-free cash-index reference: all 8 contract switches it could see (Dec 2022 to Sep 2026) fell on that week's Monday, Tuesday or Wednesday. The skipped days are recorded in the run and shown in the report.
+  - `"none"` skips nothing, for back-adjusted data or a deliberate choice.
 
-## Signal types (v0.1)
+## Signal types
 
 | type | fields | direction |
 |---|---|---|
-| `direction_since` | `anchor_time`, `entry_time` | sign(price at entry_time − price at anchor_time) |
+| `direction_since` | `anchor_time`, `entry_time` | sign(price at entry_time − price at anchor_time). The anchor is the anchor_time price |
+| `direction_vs_prior_close` | `signal_time`, `entry_time`, `fade`, `min_move_pct` | sign(price at signal_time − prior close), reversed when `fade = true`. No trade if the move is under `min_move_pct` % of the prior close. Entry at `entry_time` (at or after `signal_time`). The anchor is the prior close |
 
-`direction` filter: `both`, `long` or `short`.
-Stops: `none`, `{type="points", points}`, `{type="range_fraction", fraction, lookback_days}` (fraction of the average regular-hours high-low range over the previous sessions), `{type="anchor"}` (the price at `anchor_time`).
+`direction` filter: `both`, `long` or `short`, applied to the trade side after any fade.
+Stops: `none`, `{type="points", points}`, `{type="range_fraction", fraction, lookback_days}` (fraction of the average regular-hours high-low range over the previous sessions), `{type="anchor"}` (distance |entry − anchor|, on the losing side of the entry; for a gap fade that's the gap's size beyond the entry, and a 1R target is the prior close).
 Targets: `none` or `{type="r_multiple", r}` (needs a stop).

@@ -1,0 +1,19 @@
+# H1 from the original research: fade opening gaps of at least 0.3%.
+# Needs market.roll_calendar in edge.toml (it compares with the prior close).
+
+[meta]
+name = "gap-fade"
+hypothesis = "Large opening gaps overshoot and partly close by the end of the day."
+author = "human"
+
+[signal]
+type = "direction_vs_prior_close"
+signal_time = "09:30"
+entry_time = "09:30"
+fade = true                 # trade against the gap
+min_move_pct = 0.3
+
+[exit]
+time = "15:59"
+stop = { type = "anchor" }                 # |gap| beyond the entry
+target = { type = "r_multiple", r = 1 }    # the prior close

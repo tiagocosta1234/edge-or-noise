@@ -1,0 +1,17 @@
+# H2 from the original research: the direction from the prior close to 10:00 predicts the last half hour.
+# Needs market.roll_calendar in edge.toml (it compares with the prior close).
+
+[meta]
+name = "afternoon-momentum"
+hypothesis = "The morning's direction versus yesterday's close carries into the final 30 minutes."
+author = "human"
+
+[signal]
+type = "direction_vs_prior_close"
+signal_time = "10:00"
+entry_time = "15:30"
+fade = false
+min_move_pct = 0.0
+
+[exit]
+time = "15:59"

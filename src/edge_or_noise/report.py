@@ -81,6 +81,11 @@ def build_report(cfg: Config) -> str:
                 for y, s in p["by_year"].items()
             ]
             lines.append("")
+        if "roll_days_skipped" in p:
+            lines += [
+                f"Contract-roll days skipped ({p['roll_calendar']}): {len(p['roll_days_skipped'])}",
+                "",
+            ]
         if p.get("data_warnings"):
             lines += [f"Data warnings: {', '.join(p['data_warnings'])}", ""]
         conf = log.of_kind("confirmation", h)
