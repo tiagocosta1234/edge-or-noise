@@ -17,6 +17,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("rule", nargs="?")
     p.add_argument("--config", default="edge.toml")
     a = p.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):  # Windows consoles default to cp1252
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     cfg = load_config(a.config)
     log = TrialLog(cfg.trial_log)
     try:
