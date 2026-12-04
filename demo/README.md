@@ -14,13 +14,23 @@ nothing here can count as new evidence for an edge. That's also why the demo has
 
 ## How it runs
 
-1. `python -m edge_or_noise idea "<text>" --manual --config demo/edge.toml --rules-dir demo/rules`
-   writes a prompt file for each idea.
-2. Each prompt goes into a **fresh claude.ai chat, one chat per idea, with memory off**. That chat has
-   never seen this data or these results. The development session that built the tool has, so it
-   doesn't write the translations.
-3. Each reply is saved as JSON and run with `--reply`. The lock entry records `source: manual`.
-4. Only discovery runs (2019-10 to 2023-12). Confirmation is never run in this demo.
+1. Each idea runs as
+   `python -m edge_or_noise idea "<text>" --local --yes --config demo/edge.toml --rules-dir demo/rules`.
+   The agent runs on this machine: `qwen3:30b-a3b` under Ollama, digest `ad815644918f…cb37226`, at
+   temperature 0 with a fixed seed. It gets the idea and the rule format only. It has never seen this
+   data or these results. The development session that built the tool has, so it doesn't write the
+   translations.
+2. The lock entry records `source: local`, the model and its digest.
+3. Only discovery runs (2019-10 to 2023-12). Confirmation is never run in this demo.
+4. `--yes` skips the "lock it?" question, because this file is the approval: the ideas and expected
+   outcomes were committed first.
+
+The six prompts in [`prompts/`](prompts) were made with `--manual` and show exactly what the model
+gets: the same instructions and schema, as one text.
+
+**Amended before any run (4 Dec 2026):** the first version of this file had each prompt pasted into a
+fresh claude.ai chat. That changed to a model running locally, so the agent is fully local and free,
+and every run can be reproduced on this machine. The ideas, expectations and checks are unchanged.
 
 Settings are in [`edge.example.toml`](edge.example.toml). `prior_trials = 2150` counts the variants
 tried on this data before the tool existed, so the bar is about t ≥ 4.23.
