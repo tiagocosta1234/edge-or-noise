@@ -30,3 +30,6 @@ htmlcov/
 
 # Retired local trial logs
 archive/
+
+# Rule files written by the agent locally
+rules/agent/

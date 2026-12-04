@@ -7,6 +7,15 @@ All notable changes to this project are listed here. The format follows
 ## [Unreleased]
 
 ### Added
+- The agent: `python -m edge_or_noise idea "..."` turns a plain-English idea into a rule file with
+  Claude (`claude-opus-5-5`), shows how the rule differs from the idea, asks before locking, then runs
+  discovery and adds commentary. The model sees no market data when translating and no confirmation
+  results ever. Ideas the rule language can't express are refused, and nothing is locked. Install with
+  `pip install -e ".[agent]"`.
+- Lock entries can carry provenance (the idea text, the model's caveats, request IDs) without changing
+  the rule hash.
+- A test pins the hash of the example H3 rule, so a change to the rule defaults can't silently unlock
+  rules in an existing trial log.
 - `stats.prior_trials` in `edge.toml`: ideas already tried on the same data before the trial log
   started. They count towards the Bonferroni bar, and the report and `lock` show them. The setting is
   pinned with the rest of the config. With the default of 0, trial logs from 0.1.0 stay valid.
