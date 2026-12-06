@@ -120,6 +120,12 @@ python -m edge_or_noise idea "At noon, trade in the direction of the move since 
 
 The reply goes through the same checks as an API reply: schema, rule validation, and the refusal of anything the rule language can't express. An invalid reply stops with an error you can paste back into the chat. The lock entry records `source: manual`, so the log shows the translation didn't come from the API. For commentary, `--reply` writes a second prompt file holding only what the API request would hold; the verdict comes from the code either way.
 
+### Measuring translation
+
+`python -m edge_or_noise.evaluate` scores a local model's translations against [16 ideas with known answers](evals/translation/cases.toml): ten with the correct rule and six the language can't express. Each case comes out as `correct`, `wrong_rule`, `false_refusal`, `false_acceptance` (an inexpressible idea turned into a rule, the worst outcome) or `error`. Translation sees no data, and the eval never locks a rule or writes to a trial log, so running it spends no trials.
+
+The cases were split before any run. The `dev` cases may be looked at while changing the prompt. The `heldout` cases, which include the six demo texts word for word, are scored once per prompt version. Every run records the model, its digest and a hash of the prompt and the cases. Results go to `evals/translation/scored/`.
+
 ## Where this came from
 
 It started as a night of manual research on NQ futures (1-minute bars, 2019–2026). Six ideas were tested by hand with this exact discipline:
