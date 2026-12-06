@@ -6,6 +6,8 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
 ### Added
 - Signal type `direction_vs_prior_close`: the move from the previous session's close to `signal_time`,
   followed or faded, with an optional minimum move, entering at `entry_time`. It expresses gap fades and
@@ -68,6 +70,7 @@ All notable changes to this project are listed here. The format follows
   agreement with a second data source. Available as `python -m edge_or_noise.validate`.
 - Project skeleton, design document and rule format.
 
-[Unreleased]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/tiagocosta1234/edge-or-noise/releases/tag/v0.0.1
