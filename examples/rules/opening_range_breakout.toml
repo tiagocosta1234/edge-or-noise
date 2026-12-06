@@ -1,0 +1,18 @@
+# Example: a 30-minute opening-range breakout, stop at the far side of the range, 2R target.
+# Not run on real data: an example of the format only.
+
+[meta]
+name = "orb-30"
+hypothesis = "A break of the first 30 minutes' range carries on through the morning."
+author = "human"
+
+[signal]
+type = "opening_range_breakout"
+range_start = "09:30"
+range_end = "10:00"         # the range: bars starting 09:30 to 09:59
+entry_until = "12:00"       # no break by 12:00, no trade
+
+[exit]
+time = "15:59"
+stop = { type = "anchor" }                 # the range's opposite edge
+target = { type = "r_multiple", r = 2 }
