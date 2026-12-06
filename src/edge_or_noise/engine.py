@@ -11,7 +11,19 @@ import pandas as pd
 from .data import Session, Sessions, _minutes
 from .rules import CROSS_SESSION_TYPES
 
-TRADE_COLUMNS = ["day", "side", "entry", "exit", "reason", "stop_dist", "target_dist", "pnl_pts", "bp", "R"]
+TRADE_COLUMNS = [
+    "day",
+    "side",
+    "entry",
+    "exit",
+    "reason",
+    "stop_dist",
+    "target_dist",
+    "pnl_pts",
+    "bp",
+    "R",
+    "entry_min",  # minutes since midnight: fixed for most signals, found in the session for a breakout
+]
 
 
 def simulate_trade(
@@ -57,13 +69,19 @@ def simulate_trade(
         "pnl_pts": pnl,
         "bp": pnl / entry * 1e4,
         "R": pnl / stop_dist if stop_dist else np.nan,
+        "entry_min": entry_min,
     }
 
 
-def _signal(rule: dict[str, Any], s: Session, prior_close: float | None = None) -> tuple[int, float, float] | None:
-    """(trade side, entry price, anchor price) or None. The anchor is what an ``anchor`` stop measures from."""
+def _signal(rule: dict[str, Any], s: Session, prior_close: float | None = None) -> tuple[int, float, float, int] | None:
+    """(trade side, entry price, anchor price, entry minute) or None.
+
+    The anchor is what an ``anchor`` stop measures from. The entry minute is when the trade enters: fixed
+    by ``entry_time`` for most signals, found in the session for a breakout.
+    """
     sig = rule["signal"]
-    ie = s.index_at(_minutes(sig["entry_time"]))
+    entry_min = _minutes(sig["entry_time"])
+    ie = s.index_at(entry_min)
     if ie is None:
         return None
     entry = float(s.open[ie])
@@ -86,7 +104,7 @@ def _signal(rule: dict[str, Any], s: Session, prior_close: float | None = None) 
         return None
     if (sig["direction"] == "long" and side < 0) or (sig["direction"] == "short" and side > 0):
         return None
-    return side, entry, anchor
+    return side, entry, anchor, entry_min
 
 
 def run_rule(
@@ -98,7 +116,7 @@ def run_rule(
         raise ValueError(f"{rule['signal']['type']} compares prices across sessions: pass the roll days to skip")
     skip = skip or set()
     stop, target = rule["exit"]["stop"], rule["exit"]["target"]
-    entry_min, exit_min = _minutes(rule["signal"]["entry_time"]), _minutes(rule["exit"]["time"])
+    exit_min = _minutes(rule["exit"]["time"])
     avg_range = sessions.avg_range(stop["lookback_days"]) if stop["type"] == "range_fraction" else None
     rows = []
     for d in sessions.tradable(start, end):
@@ -109,7 +127,7 @@ def run_rule(
         sig = _signal(rule, s, pc)
         if sig is None:
             continue
-        side, entry, anchor = sig
+        side, entry, anchor, entry_min = sig
         if stop["type"] == "none":
             sd = None
         elif stop["type"] == "points":
