@@ -6,6 +6,13 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A translation eval: `python -m edge_or_noise.evaluate` scores a local model against 16 ideas with
+  known answers in `evals/translation/cases.toml`, split into dev and held-out before any run. It
+  reports correct, wrong rule, false refusal, false acceptance and error separately. Every run records
+  the model, its digest, and hashes of the prompt and the cases. It only calls the translator: no locks,
+  no rule files, no trial log.
+
 ## [0.2.1] - 2026-12-06
 
 ### Fixed
