@@ -6,6 +6,16 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-06
+
+### Fixed
+- The model's commentary on a discovery run could misread units and comparisons: in the six-idea demo
+  it wrote R values as percentages and called a net mean below a baseline it beat. The commentary request
+  now carries a `facts` block worked out by code: every number labelled with its unit, the cost per trade,
+  each net-vs-baseline comparison and the count of positive years. The model is told to quote only
+  those, never to convert units or write R or bp as a percentage. Verdicts were never affected: code
+  decides those.
+
 ## [0.2.0] - 2026-12-06
 
 ### Added
@@ -70,7 +80,8 @@ All notable changes to this project are listed here. The format follows
   agreement with a second data source. Available as `python -m edge_or_noise.validate`.
 - Project skeleton, design document and rule format.
 
-[Unreleased]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/tiagocosta1234/edge-or-noise/releases/tag/v0.0.1

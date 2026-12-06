@@ -191,7 +191,10 @@ You comment on one discovery run of a trading rule for the person who proposed i
 verdict has already been decided by code; don't restate it as your own judgement or soften it.
 In at most 120 words, plain prose: say what the numbers show (net vs gross, the two baselines, how
 stable it is across years) and whether costs or one year carry the result. Don't suggest parameter
-changes: every new variant is a new trial and raises the bar for all of them."""
+changes: every new variant is a new trial and raises the bar for all of them.
+Take every number and comparison from "facts", which code computed from the run. Quote numbers with
+the unit they're given in. Never convert units, never write R or bp as a percentage, and don't
+average years yourself."""
 
 
 # ------------------------------------------------------------------ calls
@@ -510,7 +513,49 @@ def comment(
 
 def _comment_body(rule: dict[str, Any], discovery_payload: dict[str, Any], verdict: str) -> str:
     shown = {k: discovery_payload[k] for k in COMMENT_FIELDS if k in discovery_payload}
-    return json.dumps({"rule": rule, "verdict": verdict, "discovery": shown}, indent=1, default=str)
+    body = {"rule": rule, "verdict": verdict, "facts": comment_facts(shown), "discovery": shown}
+    return json.dumps(body, indent=1, default=str)
+
+
+UNITS = {
+    "R": "R: profit per trade in multiples of that trade's stop distance. Not a percentage.",
+    "bp": "bp: basis points of the entry price (1 bp = 0.01%).",
+}
+
+
+def comment_facts(shown: dict[str, Any]) -> dict[str, Any]:
+    """Every number the commentary may quote, labelled with its unit, and every comparison, made by code.
+
+    A small local model misread units and flipped a baseline comparison in the six-idea demo, so the model
+    gets these ready-made instead of working them out (see demo/RESULTS.md).
+    """
+    unit = str(shown.get("metric", ""))
+    digits = 4 if unit == "R" else 2
+
+    def num(x: float) -> str:
+        return f"{x:+.{digits}f} {unit}"
+
+    facts: dict[str, Any] = {"unit": UNITS.get(unit, unit)}
+    net, gross = shown.get("summary") or {}, shown.get("gross_summary") or {}
+    if net.get("n"):
+        facts["net"] = f"mean {num(net['mean'])}, t {net['t']:+.2f}, n {net['n']}"
+    if gross.get("n"):
+        facts["gross"] = f"mean {num(gross['mean'])}, t {gross['t']:+.2f}"
+        if net.get("n"):
+            facts["costs"] = f"average cost per trade {num(gross['mean'] - net['mean'])}"
+    if net.get("n"):
+        vs = {}
+        for name, b in (shown.get("baselines") or {}).items():
+            if b.get("n"):
+                side = "above" if net["mean"] > b["mean"] else "not above"
+                vs[name] = f"net mean {num(net['mean'])} is {side} the {name} mean {num(b['mean'])}"
+        facts["net_vs_baselines"] = vs
+    years = {y: v for y, v in (shown.get("by_year") or {}).items() if v.get("n")}
+    if years:
+        facts["years"] = {y: f"mean {num(v['mean'])}, n {v['n']}" for y, v in years.items()}
+        up = sorted(y for y, v in years.items() if v["mean"] > 0)
+        facts["positive_years"] = f"{len(up)} of {len(years)}" + (f": {', '.join(up)}" if up else "")
+    return facts
 
 
 # ------------------------------------------------------------------ rule files
