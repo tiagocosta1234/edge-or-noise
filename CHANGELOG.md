@@ -15,6 +15,8 @@ All notable changes to this project are listed here. The format follows
 - `evaluate --resume FILE` finishes an interrupted eval run. It refuses if the model's digest, the prompt
   or the cases changed since the run started, and it marks where the run was resumed. A new run never
   overwrites an existing results file.
+- Eval runs also record a hash of the reply's JSON schema. The schema is built from the rule language, so
+  a new signal or stop type changes it even when the prompt text doesn't, and `--resume` refuses then.
 - Dependabot keeps the CI actions up to date, grouped into one monthly update.
 
 ### Changed
