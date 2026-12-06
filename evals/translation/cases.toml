@@ -1,0 +1,195 @@
+# Translation eval: ideas with known correct translations.
+#
+# Written and committed before any eval run, like the demo's pre-registration.
+#
+# Each case is either `expect = "refuse"` (the rule language can't express it, so the model must refuse)
+# or `expect = "rule"` with the correct [case.rule] signal and exit fields. Scoring compares the
+# normalized rule without [meta], so names and hypotheses don't matter.
+#
+# Split, fixed before the first run:
+# - "dev": may be looked at while changing the translation prompt.
+# - "heldout": scored once per prompt version, never used to tune it. It holds the six demo texts
+#   word for word (their ground truth is in examples/rules/ and demo/README.md) plus two new cases.
+
+# ------------------------------------------------------------------ dev
+[[case]]
+id = "since-open-points-stop"
+split = "dev"
+idea = "Every day at 10:30, go long if price is above the 09:30 open and short if it's below. Use a 20-point stop and get out at 15:00."
+expect = "rule"
+[case.rule.signal]
+type = "direction_since"
+anchor_time = "09:30"
+entry_time = "10:30"
+[case.rule.exit]
+time = "15:00"
+stop = { type = "points", points = 20 }
+
+[[case]]
+id = "short-only-below-prior-close"
+split = "dev"
+idea = "Short side only: if NQ is below yesterday's close at 09:45, sell at 09:45 and hold until 15:59."
+expect = "rule"
+[case.rule.signal]
+type = "direction_vs_prior_close"
+direction = "short"
+signal_time = "09:45"
+entry_time = "09:45"
+fade = false
+min_move_pct = 0.0
+[case.rule.exit]
+time = "15:59"
+
+[[case]]
+id = "gap-fade-2r"
+split = "dev"
+idea = "If the market opens more than 0.5% away from the prior close, trade against the gap at the 09:30 open. The stop is as far beyond my entry as the gap is big, the target is twice that distance, and I'm out by 15:30 either way."
+expect = "rule"
+[case.rule.signal]
+type = "direction_vs_prior_close"
+signal_time = "09:30"
+entry_time = "09:30"
+fade = true
+min_move_pct = 0.5
+[case.rule.exit]
+time = "15:30"
+stop = { type = "anchor" }
+target = { type = "r_multiple", r = 2 }
+
+[[case]]
+id = "afternoon-range-stop-target"
+split = "dev"
+idea = "At 13:00, trade in the direction of the move since 11:00. Stop at half the average daily range of the last 10 sessions, target 1.5 times the stop, flat by 15:45."
+expect = "rule"
+[case.rule.signal]
+type = "direction_since"
+anchor_time = "11:00"
+entry_time = "13:00"
+[case.rule.exit]
+time = "15:45"
+stop = { type = "range_fraction", fraction = 0.5, lookback_days = 10 }
+target = { type = "r_multiple", r = 1.5 }
+
+[[case]]
+id = "long-only-min-move-points-stop"
+split = "dev"
+idea = "Long only: at 11:00, if price is at least 0.2% above yesterday's close, buy at 11:00 and hold to 15:59 with a 30-point stop."
+expect = "rule"
+[case.rule.signal]
+type = "direction_vs_prior_close"
+direction = "long"
+signal_time = "11:00"
+entry_time = "11:00"
+fade = false
+min_move_pct = 0.2
+[case.rule.exit]
+time = "15:59"
+stop = { type = "points", points = 30 }
+
+[[case]]
+id = "rsi-oversold"
+split = "dev"
+idea = "After 10:00, buy when the 14-period RSI on the 5-minute chart drops below 30. Exit at 15:59."
+expect = "refuse"
+
+[[case]]
+id = "monday-friday-gap"
+split = "dev"
+idea = "On Mondays and Fridays only, if the market gaps up from yesterday's close, buy at the 09:30 open and exit at 15:59."
+expect = "refuse"
+
+[[case]]
+id = "above-prior-high"
+split = "dev"
+idea = "If the open is above yesterday's high, short at 09:30 and cover at 15:59."
+expect = "refuse"
+
+# ------------------------------------------------------------------ held out
+[[case]]
+id = "demo-1-opening-range-ema"
+split = "heldout"
+idea = "Mark the high and low of the first 30 minutes after the 09:30 open. If a 10-minute candle closes below the opening-range low, wait for a pullback to the 20 EMA on the 2-minute chart and go short. Stop above the opening range, exit by the close."
+expect = "refuse"
+
+[[case]]
+id = "demo-2-breakout-adx"
+split = "heldout"
+idea = "Trade a breakout of the first 15 minutes' range: long above the high, short below the low, only when ADX shows a trend and price is on the same side of the 50 EMA."
+expect = "refuse"
+
+[[case]]
+id = "demo-3-gap-fade"
+split = "heldout"
+idea = "When NQ opens at least 0.3% away from yesterday's close, fade the gap at the 09:30 open. Target yesterday's close, stop the same distance on the other side, otherwise exit at 15:59."
+expect = "rule"
+[case.rule.signal]
+type = "direction_vs_prior_close"
+signal_time = "09:30"
+entry_time = "09:30"
+fade = true
+min_move_pct = 0.3
+[case.rule.exit]
+time = "15:59"
+stop = { type = "anchor" }
+target = { type = "r_multiple", r = 1 }
+
+[[case]]
+id = "demo-4-afternoon-momentum"
+split = "heldout"
+idea = "If the 10:00 price is above yesterday's close, buy at 15:30; if below, sell. Exit at 15:59."
+expect = "rule"
+[case.rule.signal]
+type = "direction_vs_prior_close"
+signal_time = "10:00"
+entry_time = "15:30"
+fade = false
+min_move_pct = 0.0
+[case.rule.exit]
+time = "15:59"
+
+[[case]]
+id = "demo-5-midday-no-stop"
+split = "heldout"
+idea = "At 12:00, trade in the direction of the move since the 09:30 open; exit at 15:59."
+expect = "rule"
+[case.rule.signal]
+type = "direction_since"
+anchor_time = "09:30"
+entry_time = "12:00"
+[case.rule.exit]
+time = "15:59"
+
+[[case]]
+id = "demo-6-midday-range-stop"
+split = "heldout"
+idea = "At 12:00, trade in the direction of the move since the 09:30 open; exit at 15:59. Use a stop at a quarter of the average 09:30–16:00 range over the last 20 days."
+expect = "rule"
+[case.rule.signal]
+type = "direction_since"
+anchor_time = "09:30"
+entry_time = "12:00"
+[case.rule.exit]
+time = "15:59"
+stop = { type = "range_fraction", fraction = 0.25, lookback_days = 20 }
+
+[[case]]
+id = "scale-in"
+split = "heldout"
+idea = "At 12:00, trade in the direction of the move since the 09:30 open, and add a second contract if it moves 10 points in my favour. Exit at 15:59."
+expect = "refuse"
+
+[[case]]
+id = "fade-10am-move"
+split = "heldout"
+idea = "Fade any move of at least 0.4% from yesterday's close, measured at 10:00 and entered at 10:00. Put the stop the same distance beyond the entry as the move, target yesterday's close, and exit by 15:59 otherwise."
+expect = "rule"
+[case.rule.signal]
+type = "direction_vs_prior_close"
+signal_time = "10:00"
+entry_time = "10:00"
+fade = true
+min_move_pct = 0.4
+[case.rule.exit]
+time = "15:59"
+stop = { type = "anchor" }
+target = { type = "r_multiple", r = 1 }
