@@ -82,6 +82,12 @@ def prompt_hash() -> str:
     return hashlib.sha256(agent.SYSTEM_TRANSLATE.encode()).hexdigest()
 
 
+def schema_hash() -> str:
+    """The JSON schema the reply must match. It's built from the rule language, so a new signal or stop
+    type changes it even when the prompt text doesn't."""
+    return hashlib.sha256(json.dumps(agent.output_schema(), sort_keys=True).encode()).hexdigest()
+
+
 def score(case: dict[str, Any], t: agent.Translation) -> str:
     expected = case["expected"]
     if expected is None:
@@ -142,7 +148,11 @@ def evaluate(
             if done is None:
                 f.write(json.dumps({"kind": "header", **header}) + "\n")
             else:
-                resumed = {"time": datetime.now(UTC).isoformat(timespec="seconds"), "skipped": len(finished)}
+                resumed = {
+                    "time": datetime.now(UTC).isoformat(timespec="seconds"),
+                    "skipped": len(finished),
+                    "schema_sha256": header.get("schema_sha256", ""),
+                }
                 f.write(json.dumps({"kind": "resume", **resumed}) + "\n")
         for case in cases:
             if case["id"] in finished:
@@ -205,11 +215,14 @@ def main(argv: list[str] | None = None, backend: agent.Backend | None = None) ->
         "model": a.model,
         "model_digest": digest,
         "prompt_sha256": prompt_hash(),
+        "schema_sha256": schema_hash(),
         "cases_sha256": file_hash(a.cases),
         "split": a.split,
     }
     if a.resume:
-        changed = [k for k in ("model_digest", "prompt_sha256", "cases_sha256") if old[k] != header[k]]
+        # Runs started before the schema hash was recorded don't have it; the resume line records it.
+        pinned = ("model_digest", "prompt_sha256", "schema_sha256", "cases_sha256")
+        changed = [k for k in pinned if k in old and old[k] != header[k]]
         if changed:
             print(f"can't resume {a.resume}: {', '.join(changed)} changed since it started", file=sys.stderr)
             return 2

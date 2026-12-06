@@ -120,6 +120,7 @@ def test_main_writes_a_header_every_case_and_a_summary(tmp_path, cases, monkeypa
     assert lines[0]["kind"] == "header"
     assert lines[0]["prompt_sha256"] == evaluate.prompt_hash()
     assert lines[0]["cases_sha256"] == evaluate.file_hash(CASES)
+    assert lines[0]["schema_sha256"] == evaluate.schema_hash()
     assert [x["kind"] for x in lines[1:]] == ["case"] * 8 + ["summary"]
     assert lines[-1]["by_split"]["dev"]["correct"] == 8
     assert "False acceptances (inexpressible ideas turned into rules): 0" in capsys.readouterr().out
@@ -246,3 +247,29 @@ def test_read_run_rejects_a_file_without_a_header(tmp_path):
     p.write_text('{"kind": "case"}\n', encoding="utf-8")
     with pytest.raises(ValueError, match="no header"):
         evaluate.read_run(p)
+
+
+def test_resume_refuses_a_changed_reply_schema(tmp_path, cases, monkeypatch, capsys):
+    out = _interrupted_run(tmp_path, cases, after=2)
+    lines = out.read_text(encoding="utf-8").splitlines()
+    header = json.loads(lines[0])
+    header["schema_sha256"] = "0" * 64  # the rule language changed since the run started
+    out.write_text("\n".join([json.dumps(header), *lines[1:]]) + "\n", encoding="utf-8")
+    assert evaluate.main(["--resume", str(out), "--cases", str(CASES)], backend=FakeBackend({})) == 2
+    assert "schema_sha256 changed" in capsys.readouterr().err
+
+
+def test_a_new_signal_type_changes_the_schema_hash(monkeypatch):
+    from edge_or_noise import rules
+
+    before = evaluate.schema_hash()
+    monkeypatch.setitem(rules.SIGNAL_TYPES, "opening_range", {"entry_time"})
+    assert evaluate.schema_hash() != before
+
+
+def test_resume_of_a_run_without_a_schema_hash_records_it(tmp_path, cases):
+    out = _interrupted_run(tmp_path, cases, after=3)  # header written by evaluate(): no schema hash here
+    assert "schema_sha256" not in json.loads(out.read_text(encoding="utf-8").splitlines()[0])
+    assert evaluate.main(["--resume", str(out), "--cases", str(CASES)], backend=FakeBackend(_perfect(cases))) == 0
+    resume = next(json.loads(x) for x in out.read_text(encoding="utf-8").splitlines() if '"resume"' in x)
+    assert resume["schema_sha256"] == evaluate.schema_hash()
