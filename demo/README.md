@@ -57,3 +57,18 @@ original ideas, not copied from them.
 - If a chat expresses idea 1 or 2 anyway, that's reported as a finding. The prompt isn't changed to
   force a refusal.
 - Every outcome is reported, including the ones that don't match this table.
+
+## Errata, added after the run (6 Dec 2026)
+
+Everything above this section is unchanged from before the run. The check about trade counts was
+wrong, in two ways:
+
+1. The pinned 956 and 1,563 in `tests/test_reproduce_h1h2.py` are trade counts over the **full data
+   file** (Oct 2019 to Sep 2026), not over discovery only. They can't be compared with a discovery run.
+2. They were paired with the wrong ideas. 956 is the gap fade (idea 3) and 1,563 is the afternoon
+   momentum idea (idea 4), not the other way round.
+
+The replacement check was defined **after** the run, so it carries less weight than a pre-registered
+one: the agent's rule for idea 4 gives the same discovery trades as `examples/rules/afternoon_momentum.toml`,
+day for day. It does. Idea 3 was refused, so there was nothing to compare. The results, including the
+outcome that didn't match, are in [RESULTS.md](RESULTS.md).

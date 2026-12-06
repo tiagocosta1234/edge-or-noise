@@ -1,0 +1,7 @@
+$ python -m edge_or_noise idea "When NQ opens at least 0.3% away from yesterday's close, fade the gap at the 09:30 open. Target yesterday's close, stop the same distance on the other side, otherwise exit at 15:59." --local --yes --config demo/edge.toml --rules-dir demo/rules
+Translating with qwen3:30b-a3b on this machine (Ollama). On a CPU this can take a few minutes.
+The rule language can't express this idea exactly, so nothing was locked:
+  - The idea requires a stop placed at 2 * anchor - entry (the same distance from the anchor on the opposite side of the gap), but the rule language does not support this stop type.
+  - The idea requires a target at the anchor (yesterday's close), but the rule language does not support a target at a specific price level.
+
+[exit 3, 592 s]

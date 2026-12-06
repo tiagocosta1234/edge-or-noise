@@ -1,0 +1,8 @@
+$ python -m edge_or_noise idea "Mark the high and low of the first 30 minutes after the 09:30 open. If a 10-minute candle closes below the opening-range low, wait for a pullback to the 20 EMA on the 2-minute chart and go short. Stop above the opening range, exit by the close." --local --yes --config demo/edge.toml --rules-dir demo/rules
+Translating with qwen3:30b-a3b on this machine (Ollama). On a CPU this can take a few minutes.
+The rule language can't express this idea exactly, so nothing was locked:
+  - Rule language does not support indicators (20 EMA) for entry conditions.
+  - Rule language does not support using the opening range (first 30 minutes) as an anchor for comparison.
+  - Rule language does not support waiting for a pullback to an indicator (20 EMA).
+
+[exit 3, 276 s]

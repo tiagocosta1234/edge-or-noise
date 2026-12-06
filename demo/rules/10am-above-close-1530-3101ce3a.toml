@@ -1,0 +1,20 @@
+# Rule file written by the edge-or-noise agent. Once locked, any change is a new trial.
+# Idea: If the 10:00 price is above yesterday's close, buy at 15:30; if below, sell. Exit at 15:59.
+
+[meta]
+name = "10am-above-close-1530"
+hypothesis = "The 10:00 open relative to yesterday's close indicates the direction of the day's momentum, and entering at 15:30 captures the continuation of that momentum until the close."
+author = "agent"
+
+[signal]
+direction = "both"
+type = "direction_vs_prior_close"
+entry_time = "15:30"
+fade = false
+min_move_pct = 0.0
+signal_time = "10:00"
+
+[exit]
+time = "15:59"
+stop = { type = "none" }
+target = { type = "none" }

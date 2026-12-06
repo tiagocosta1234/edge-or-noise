@@ -1,0 +1,18 @@
+# Rule file written by the edge-or-noise agent. Once locked, any change is a new trial.
+# Idea: At 12:00, trade in the direction of the move since the 09:30 open; exit at 15:59.
+
+[meta]
+name = "direction-since-0930-1200"
+hypothesis = "Trading the direction of the move from the market open to 12:00, exiting at 15:59."
+author = "agent"
+
+[signal]
+direction = "both"
+type = "direction_since"
+anchor_time = "09:30"
+entry_time = "12:00"
+
+[exit]
+time = "15:59"
+stop = { type = "none" }
+target = { type = "none" }
