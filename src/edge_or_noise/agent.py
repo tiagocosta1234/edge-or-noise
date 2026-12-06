@@ -48,6 +48,9 @@ FIELD_TYPES: dict[str, str] = {
     "fraction": "number",
     "lookback_days": "integer",
     "r": "number",
+    "range_start": "string",
+    "range_end": "string",
+    "entry_until": "string",
 }
 
 
@@ -157,7 +160,13 @@ signal.type "direction_vs_prior_close": compare the open of the bar at signal_ti
   way. No trade if the move is smaller than min_move_pct percent of the prior close (0 = any move).
   Entry is at the open of the bar at entry_time (at or after signal_time). Gaps are this type with
   signal_time = the session open. Fields: signal_time, entry_time, fade, min_move_pct.
-signal.direction: "both", or "long"/"short" to take only that trade side (after any fade).
+signal.type "opening_range_breakout": the range is the high and low of the bars starting from
+  range_start up to (not including) range_end. From range_end until entry_until, the first 1-minute bar
+  that closes above the range high -> long, below the range low -> short; entry is at the open of the
+  next bar. At most one trade a day; no break before entry_until -> no trade. The anchor is the range's
+  opposite edge (the low for a long, the high for a short). Fields: range_start, range_end, entry_until.
+signal.direction: "both", or "long"/"short" to take only that trade side (after any fade). For a breakout,
+  "long" or "short" watches only that side of the range.
 exit.time: leave at the close of the last bar at or before this time (same day).
 exit.stop.type:
   "none"
@@ -165,12 +174,14 @@ exit.stop.type:
   "range_fraction": fraction x the average regular-session high-low range of the previous
      lookback_days sessions, today excluded (fields: fraction, lookback_days)
   "anchor": the stop distance is |entry - anchor|, placed on the losing side of the entry (for a fade
-     of a gap, that is the gap's size beyond the entry, and a 1R target is the prior close)
+     of a gap, that is the gap's size beyond the entry, and a 1R target is the prior close; for a
+     breakout, the stop sits at the range's opposite edge)
 exit.target.type: "none", or "r_multiple" (field: r), a target r times the stop distance. Needs a stop.
 Unused fields must be null.
 
-That is the whole language. There are no indicators, no prior-day highs or lows, no opening-range
-levels, no other filters and no position sizing."""
+That is the whole language. There are no indicators, no prior-day highs or lows, no candle closes on
+other timeframes, no pullback or retest entries, no other filters and no position sizing. The only
+opening-range logic is the breakout above."""
 
 SYSTEM_TRANSLATE = f"""\
 You translate trading ideas into rule files for a backtester that guards against overfitting.

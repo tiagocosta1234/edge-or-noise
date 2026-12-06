@@ -21,10 +21,19 @@ All notable changes to this project are listed here. The format follows
   acceptances, and one false refusal (the demo's gap-fade wording). Results are in
   `evals/translation/RESULTS.md`, and the full run is in `evals/translation/scored/`.
 - Dependabot keeps the CI actions up to date, grouped into one monthly update.
+- Signal type `opening_range_breakout` (`range_start`, `range_end`, `entry_until`): long on the first
+  1-minute close above the opening range, short below it, entering at the next bar's open. With `long` or
+  `short` only that side is watched. An `anchor` stop sits at the range's opposite edge. The conventions
+  are in `docs/design.md`, and an example is in `examples/rules/opening_range_breakout.toml`. It has
+  only been tested on synthetic sessions; no breakout rule has been run on real data.
 
 ### Changed
 - The README opens with real output from the demo: one rule that ran and failed the bar, and one idea
   that was refused.
+- Each trade now records its entry minute (`entry_min`), and the baselines replay every trade at its own
+  entry minute. Results for the existing signal types are unchanged.
+- The translation prompt and the reply schema describe the breakout, so translation scores from before
+  this change belong to the previous prompt version.
 
 ## [0.2.1] - 2026-12-06
 

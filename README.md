@@ -13,7 +13,7 @@ Give it a trading idea in plain English. It turns the idea into exact rules, tes
 
 Lots of people are building AI agents that "find profitable strategies". Almost all of them overfit. An LLM that may keep tweaking until the backtest looks good will always find a winner. This project is built so the agent **can't do that**.
 
-> Status: **v0.2.** The data validator, the honest runner and the agent loop work, and the [six-idea demo](demo/RESULTS.md) has been run. The agent can only express ideas the rule language covers: two signal types so far. See the [roadmap](#roadmap).
+> Status: **v0.2.** The data validator, the honest runner and the agent loop work, and the [six-idea demo](demo/RESULTS.md) has been run. The agent can only express ideas the rule language covers: three signal types so far (direction since a time, direction versus the prior close, and an opening-range breakout), with no indicators. See the [roadmap](#roadmap).
 
 ## What a run looks like
 

@@ -18,6 +18,7 @@ RULE_FORMAT = 1
 SIGNAL_TYPES = {
     "direction_since": {"anchor_time", "entry_time"},
     "direction_vs_prior_close": {"signal_time", "entry_time", "fade", "min_move_pct"},
+    "opening_range_breakout": {"range_start", "range_end", "entry_until"},
 }
 # Signals that compare prices across sessions. They need market.roll_calendar, because a contract roll in
 # an unadjusted continuous series looks like a real overnight move.
@@ -92,6 +93,11 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
             _time(sig[k], f"signal.{k}")
         if not sig["anchor_time"] < sig["entry_time"]:
             raise RuleError("signal.anchor_time must be before signal.entry_time")
+    elif st == "opening_range_breakout":
+        for k in ("range_start", "range_end", "entry_until"):
+            _time(sig[k], f"signal.{k}")
+        if not sig["range_start"] < sig["range_end"] <= sig["entry_until"]:
+            raise RuleError("signal times must satisfy range_start < range_end <= entry_until")
     else:  # direction_vs_prior_close
         for k in ("signal_time", "entry_time"):
             _time(sig[k], f"signal.{k}")
@@ -106,8 +112,9 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
 
     ex = rule["exit"]
     _time(ex["time"], "exit.time")
-    if not sig["entry_time"] < ex["time"]:
-        raise RuleError("exit.time must be after signal.entry_time")
+    last_entry = "entry_until" if st == "opening_range_breakout" else "entry_time"
+    if not sig[last_entry] < ex["time"]:
+        raise RuleError(f"exit.time must be after signal.{last_entry}")
     stop = _typed(ex["stop"], STOP_TYPES, "exit.stop")
     target = _typed(ex["target"], TARGET_TYPES, "exit.target")
     if stop["type"] == "points" and not stop["points"] > 0:
