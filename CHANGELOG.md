@@ -12,6 +12,9 @@ All notable changes to this project are listed here. The format follows
   reports correct, wrong rule, false refusal, false acceptance and error separately. Every run records
   the model, its digest, and hashes of the prompt and the cases. It only calls the translator: no locks,
   no rule files, no trial log.
+- `evaluate --resume FILE` finishes an interrupted eval run. It refuses if the model's digest, the prompt
+  or the cases changed since the run started, and it marks where the run was resumed. A new run never
+  overwrites an existing results file.
 
 ## [0.2.1] - 2026-12-06
 

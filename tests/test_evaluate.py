@@ -171,3 +171,78 @@ def test_bad_cases_are_rejected(tmp_path, text, msg):
     p.write_text(text, encoding="utf-8")
     with pytest.raises(ValueError, match=msg):
         evaluate.load_cases(p)
+
+
+# ------------------------------------------------------------------ resuming an interrupted run
+class Interrupted(Exception):
+    pass
+
+
+def _interrupted_run(tmp_path, cases, after):
+    """A results file left by a run stopped after ``after`` cases, as the real baseline was."""
+    count = 0
+
+    def stop(_r):
+        nonlocal count
+        count += 1
+        if count == after:
+            raise Interrupted
+
+    header = {
+        "time": "2026-12-06T21:38:00+00:00",
+        "model": "fake",
+        "model_digest": "",
+        "prompt_sha256": evaluate.prompt_hash(),
+        "cases_sha256": evaluate.file_hash(CASES),
+        "split": "all",
+    }
+    out = tmp_path / "run.jsonl"
+    with pytest.raises(Interrupted):
+        evaluate.evaluate(cases, FakeBackend(_perfect(cases)), header, out, stop)
+    return out
+
+
+def test_resume_finishes_only_the_missing_cases(tmp_path, cases):
+    out = _interrupted_run(tmp_path, cases, after=3)
+    backend = FakeBackend(_perfect(cases))
+    assert evaluate.main(["--resume", str(out), "--cases", str(CASES)], backend=backend) == 0
+    assert backend.calls == 13
+    kinds = [json.loads(x)["kind"] for x in out.read_text(encoding="utf-8").splitlines()]
+    assert kinds == ["header"] + ["case"] * 3 + ["resume"] + ["case"] * 13 + ["summary"]
+    header, done, complete = evaluate.read_run(out)
+    assert complete and len(done) == 16 and len({r["id"] for r in done}) == 16
+    assert header["time"] == "2026-12-06T21:38:00+00:00"  # the original header is kept
+
+
+def test_resume_refuses_a_changed_prompt(tmp_path, cases, monkeypatch, capsys):
+    out = _interrupted_run(tmp_path, cases, after=2)
+    before = out.read_bytes()
+    monkeypatch.setattr(agent, "SYSTEM_TRANSLATE", agent.SYSTEM_TRANSLATE + " Be careful.")
+    assert evaluate.main(["--resume", str(out), "--cases", str(CASES)], backend=FakeBackend({})) == 2
+    assert "prompt_sha256 changed" in capsys.readouterr().err
+    assert out.read_bytes() == before
+
+
+def test_resume_refuses_a_complete_run(tmp_path, cases):
+    out = tmp_path / "s"
+    argv = ["--split", "dev", "--cases", str(CASES), "--out-dir", str(out)]
+    assert evaluate.main(argv, backend=FakeBackend(_perfect(cases))) == 0
+    (run,) = out.glob("*.jsonl")
+    assert evaluate.main(["--resume", str(run), "--cases", str(CASES)], backend=FakeBackend({})) == 2
+
+
+def test_a_run_is_never_overwritten(tmp_path, cases, capsys):
+    argv = ["--split", "dev", "--cases", str(CASES), "--out-dir", str(tmp_path)]
+    assert evaluate.main(argv, backend=FakeBackend(_perfect(cases))) == 0
+    (run,) = tmp_path.glob("*.jsonl")
+    before = run.read_bytes()
+    assert evaluate.main(argv, backend=FakeBackend(_perfect(cases))) == 2
+    assert "never overwritten" in capsys.readouterr().err
+    assert run.read_bytes() == before
+
+
+def test_read_run_rejects_a_file_without_a_header(tmp_path):
+    p = tmp_path / "x.jsonl"
+    p.write_text('{"kind": "case"}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="no header"):
+        evaluate.read_run(p)
