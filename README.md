@@ -124,7 +124,7 @@ The reply goes through the same checks as an API reply: schema, rule validation,
 
 `python -m edge_or_noise.evaluate` scores a local model's translations against [16 ideas with known answers](evals/translation/cases.toml): ten with the correct rule and six the language can't express. Each case comes out as `correct`, `wrong_rule`, `false_refusal`, `false_acceptance` (an inexpressible idea turned into a rule, the worst outcome) or `error`. Translation sees no data, and the eval never locks a rule or writes to a trial log, so running it spends no trials.
 
-The cases were split before any run. The `dev` cases may be looked at while changing the prompt. The `heldout` cases, which include the six demo texts word for word, are scored once per prompt version. Every run records the model, its digest and a hash of the prompt and the cases. Results go to `evals/translation/scored/`.
+The cases were split before any run. The `dev` cases may be looked at while changing the prompt. The `heldout` cases, which include the six demo texts word for word, are scored once per prompt version. Every run records the model, its digest and a hash of the prompt and the cases. Results go to `evals/translation/scored/`, one line per case as it finishes. `--resume FILE` finishes an interrupted run, as long as the model, prompt and cases are unchanged.
 
 ## Where this came from
 

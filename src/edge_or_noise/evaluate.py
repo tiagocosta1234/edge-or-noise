@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 import time
 import tomllib
 from collections import Counter
@@ -125,15 +126,27 @@ def evaluate(
     header: dict[str, Any],
     out_path: Path | None = None,
     progress: Callable[[dict[str, Any]], None] | None = None,
+    done: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Run every case through ``backend``. With ``out_path``, results are written as they come, one JSON
-    line each after a header line, so an interrupted run keeps what it finished."""
-    results: list[dict[str, Any]] = []
-    f = out_path.open("w", encoding="utf-8", newline="\n") if out_path else None
+    line each after a header line, so an interrupted run keeps what it finished.
+
+    ``done`` holds the cases an interrupted run already finished, read back from ``out_path``. Those are
+    skipped, and the rest are appended after a ``resume`` line, so the file shows the run was resumed.
+    """
+    results: list[dict[str, Any]] = list(done or [])
+    finished = {r["id"] for r in results}
+    f = out_path.open("a" if done is not None else "w", encoding="utf-8", newline="\n") if out_path else None
     try:
         if f:
-            f.write(json.dumps({"kind": "header", **header}) + "\n")
+            if done is None:
+                f.write(json.dumps({"kind": "header", **header}) + "\n")
+            else:
+                resumed = {"time": datetime.now(UTC).isoformat(timespec="seconds"), "skipped": len(finished)}
+                f.write(json.dumps({"kind": "resume", **resumed}) + "\n")
         for case in cases:
+            if case["id"] in finished:
+                continue
             r = run_case(case, backend)
             results.append(r)
             if f:
@@ -149,6 +162,16 @@ def evaluate(
     return results
 
 
+def read_run(path: str | Path) -> tuple[dict[str, Any], list[dict[str, Any]], bool]:
+    """(header, finished cases, complete?) from a results file."""
+    lines = [json.loads(x) for x in Path(path).read_text(encoding="utf-8").splitlines() if x.strip()]
+    if not lines or lines[0].get("kind") != "header":
+        raise ValueError(f"{path}: not an eval results file (no header line)")
+    header = {k: v for k, v in lines[0].items() if k != "kind"}
+    cases = [{k: v for k, v in x.items() if k != "kind"} for x in lines if x.get("kind") == "case"]
+    return header, cases, any(x.get("kind") == "summary" for x in lines)
+
+
 def table(summary: dict[str, Any]) -> str:
     lines = ["| split | cases | " + " | ".join(OUTCOMES) + " |", "|---|---|" + "---|" * len(OUTCOMES)]
     for split, s in summary.items():
@@ -162,7 +185,16 @@ def main(argv: list[str] | None = None, backend: agent.Backend | None = None) ->
     p.add_argument("--split", choices=[*SPLITS, "all"], default="dev")
     p.add_argument("--cases", default=str(CASES))
     p.add_argument("--out-dir", default=str(SCORED))
+    p.add_argument("--resume", metavar="FILE", help="finish an interrupted run: same model, prompt and cases")
     a = p.parse_args(argv)
+
+    done: list[dict[str, Any]] | None = None
+    if a.resume:
+        old, done, complete = read_run(a.resume)
+        if complete:
+            print(f"{a.resume} is already complete; nothing to resume.", file=sys.stderr)
+            return 2
+        a.model, a.split = old["model"], old["split"]
 
     cases = [c for c in load_cases(a.cases) if a.split == "all" or c["split"] == a.split]
     backend = backend or agent.OllamaBackend(a.model)
@@ -176,15 +208,25 @@ def main(argv: list[str] | None = None, backend: agent.Backend | None = None) ->
         "cases_sha256": file_hash(a.cases),
         "split": a.split,
     }
-    slug = a.model.replace(":", "-").replace("/", "-")
-    out_dir = Path(a.out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"{now:%Y-%m-%d}-{slug}-prompt-{header['prompt_sha256'][:8]}-{a.split}.jsonl"
+    if a.resume:
+        changed = [k for k in ("model_digest", "prompt_sha256", "cases_sha256") if old[k] != header[k]]
+        if changed:
+            print(f"can't resume {a.resume}: {', '.join(changed)} changed since it started", file=sys.stderr)
+            return 2
+        out = Path(a.resume)
+    else:
+        slug = a.model.replace(":", "-").replace("/", "-")
+        out_dir = Path(a.out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out = out_dir / f"{now:%Y-%m-%d}-{slug}-prompt-{header['prompt_sha256'][:8]}-{a.split}.jsonl"
+        if out.exists():
+            print(f"{out} exists: a run is never overwritten. Use --resume, or move it.", file=sys.stderr)
+            return 2
 
     def show(r: dict[str, Any]) -> None:
         print(f"{r['id']}: {r['outcome']} ({r['seconds']} s)", flush=True)
 
-    results = evaluate(cases, backend, header, out, show)
+    results = evaluate(cases, backend, header, out, show, done)
     summary = summarize(results)
     print()
     print(table(summary))
