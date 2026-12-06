@@ -1,6 +1,7 @@
 # edge-or-noise
 
 [![CI](https://github.com/tiagocosta1234/edge-or-noise/actions/workflows/ci.yml/badge.svg)](https://github.com/tiagocosta1234/edge-or-noise/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/tiagocosta1234/edge-or-noise)](https://github.com/tiagocosta1234/edge-or-noise/releases)
 ![Python 3.11 to 3.14](https://img.shields.io/badge/python-3.11%20to%203.14-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -13,6 +14,36 @@ Give it a trading idea in plain English. It turns the idea into exact rules, tes
 Lots of people are building AI agents that "find profitable strategies". Almost all of them overfit. An LLM that may keep tweaking until the backtest looks good will always find a winner. This project is built so the agent **can't do that**.
 
 > Status: **v0.2.** The data validator, the honest runner and the agent loop work, and the [six-idea demo](demo/RESULTS.md) has been run. The agent can only express ideas the rule language covers: two signal types so far. See the [roadmap](#roadmap).
+
+## What a run looks like
+
+Real output from the [six-idea demo](demo/RESULTS.md), shortened. The model ran on this machine (`qwen3:30b-a3b` under Ollama). First, an idea the rule language can express:
+
+```
+$ python -m edge_or_noise idea "At 12:00, trade in the direction of the move since the 09:30 open; exit at 15:59." --local
+Rule written to demo/rules/direction-since-0930-1200-da0a83a7.toml:
+  [signal] type = "direction_since", anchor_time = "09:30", entry_time = "12:00"
+  [exit]   time = "15:59", no stop, no target
+
+Locking adds a trial for good: 2151 now, 2152 after.
+
+discover: n=1041 mean +5.5867 bp t +2.12
+Verdict (decided by code): FAIL: t 2.12 is below the bar 4.23
+```
+
+A t of 2.12 would pass a naive test at 5%. Here it fails, because thousands of variants had already been tried on this data, and the bar counts every one of them.
+
+An idea it can't express is refused, and nothing is locked:
+
+```
+$ python -m edge_or_noise idea "Trade a breakout of the first 15 minutes' range: long above the high, short below the low, only when ADX shows a trend and price is on the same side of the 50 EMA." --local
+The rule language can't express this idea exactly, so nothing was locked:
+  - Requires ADX indicator to confirm trend (not supported by rule language)
+  - Requires 50 EMA indicator to determine price side (not supported by rule language)
+  - Requires breakout of the first 15 minutes' range (not supported by rule language; ...)
+```
+
+Full transcripts of all six ideas are in [`demo/runs/`](demo/runs), including the one the model got wrong.
 
 ## The no-cheat rules
 
@@ -70,7 +101,7 @@ What the runner enforces:
 - **Gap fade (H1) and afternoon momentum (H2):** the same verdicts, with every differing day explained. The hand-run script took the previous *traded* day's close, so after a half-day it used a close from two days earlier; the engine uses the real prior close. The test checks that no difference has any other cause.
 - **Contract rolls are handled, not ignored.** Signals that use the prior close refuse to run until `edge.toml` says how to find roll days, and every run records the days it skipped.
 
-## The agent (v0.2, on `main`)
+## The agent
 
 The model can run in three places. The checks are the same for all three, and the lock entry records which one wrote the rule.
 
