@@ -15,6 +15,11 @@ All notable changes to this project are listed here. The format follows
 - `evaluate --resume FILE` finishes an interrupted eval run. It refuses if the model's digest, the prompt
   or the cases changed since the run started, and it marks where the run was resumed. A new run never
   overwrites an existing results file.
+- Dependabot keeps the CI actions up to date, grouped into one monthly update.
+
+### Changed
+- The README opens with real output from the demo: one rule that ran and failed the bar, and one idea
+  that was refused.
 
 ## [0.2.1] - 2026-12-06
 

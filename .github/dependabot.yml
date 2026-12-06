@@ -1,0 +1,13 @@
+# Keep the CI actions current. Python dependencies use lower bounds only, so they need no bumps here;
+# CI installs the latest matching versions on every run.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: CI
+    groups:
+      actions:
+        patterns: ["*"]
