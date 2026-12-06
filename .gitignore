@@ -16,6 +16,7 @@ data/
 
 # Run outputs and secrets
 runs/
+!demo/runs/
 results/
 .env
 edge.toml

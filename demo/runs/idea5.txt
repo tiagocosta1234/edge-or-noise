@@ -1,0 +1,32 @@
+$ python -m edge_or_noise idea "At 12:00, trade in the direction of the move since the 09:30 open; exit at 15:59." --local --yes --config demo/edge.toml --rules-dir demo/rules
+Translating with qwen3:30b-a3b on this machine (Ollama). On a CPU this can take a few minutes.
+Rule written to demo\rules\direction-since-0930-1200-da0a83a7.toml:
+
+# Rule file written by the edge-or-noise agent. Once locked, any change is a new trial.
+
+[meta]
+name = "direction-since-0930-1200"
+hypothesis = "Trading the direction of the move from the market open to 12:00, exiting at 15:59."
+author = "agent"
+
+[signal]
+direction = "both"
+type = "direction_since"
+anchor_time = "09:30"
+entry_time = "12:00"
+
+[exit]
+time = "15:59"
+stop = { type = "none" }
+target = { type = "none" }
+
+
+Locking adds a trial for good: 2151 now, 2152 after.
+
+discover: n=1041 mean +5.5867 bp t +2.12
+Verdict (decided by code): FAIL: t 2.12 is below the bar 4.23
+
+Commentary (from the model, not a verdict):
+Net mean: 5.59 bp (t=2.12), below the 4.23 bar. Gross mean: 6.41 bp (t=2.43), but costs (1.0 point) reduce it significantly. Beats "always_long" (mean 1.69 bp) and random (mean -0.16 bp), but marginally. Yearly results are unstable: 2019 (mean -1.26), 2020 (8.85), 2021 (-0.16), 2022 (14.50), 2023 (0.86). The 2022 spike (mean 14.50) is offset by weak years; costs and inconsistent performance across years prevent success. (119 words)
+
+[exit 0, 214 s]

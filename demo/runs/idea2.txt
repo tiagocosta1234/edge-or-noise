@@ -1,0 +1,8 @@
+$ python -m edge_or_noise idea "Trade a breakout of the first 15 minutes' range: long above the high, short below the low, only when ADX shows a trend and price is on the same side of the 50 EMA." --local --yes --config demo/edge.toml --rules-dir demo/rules
+Translating with qwen3:30b-a3b on this machine (Ollama). On a CPU this can take a few minutes.
+The rule language can't express this idea exactly, so nothing was locked:
+  - Requires ADX indicator to confirm trend (not supported by rule language)
+  - Requires 50 EMA indicator to determine price side (not supported by rule language)
+  - Requires breakout of the first 15 minutes' range (not supported by rule language; rule language does not allow defining a range from a specific time window)
+
+[exit 3, 133 s]

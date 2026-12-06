@@ -170,7 +170,7 @@ need no market data. Warnings fail the test suite. See [CONTRIBUTING.md](CONTRIB
 
 - **v0.0: data validator.** ✅
 - **v0.1: honest runner.** ✅ Locked rule files, a 1-minute bar simulator with costs, the discovery/confirmation split, baselines, a trial log and a generated markdown report. No AI yet.
-- **v0.2: agent in the loop.** Plain-English idea → rule file → run → report. The loop is built (above), with a no-API manual mode, and prior-close signals reproduce the hand-run gap and momentum results. Still to do: the demo: rerun the six ideas from the original research and reach the same verdicts. Ideas the language can't express, such as the video's EMA pullback, should be refused, not approximated.
+- **v0.2: agent in the loop.** Plain-English idea → rule file → run → report. The loop is built (above), with a no-API manual mode, and prior-close signals reproduce the hand-run gap and momentum results. The [six-idea demo](demo/RESULTS.md) has run once: five of six outcomes matched the pre-registration, both inexpressible ideas were refused, and the local model wrongly refused the gap fade. Still to do: make translation more reliable than one 30B local model.
 - **v0.3: idea generation.** The agent proposes new ideas from what failed before, with a memory of past results.
 - **v0.4: several markets.** Runs a result on other markets automatically to check it isn't specific to one.
 - **Later:** a web dashboard of the scorecards, and export of rules that pass to NinjaScript strategy templates.

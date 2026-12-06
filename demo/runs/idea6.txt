@@ -1,0 +1,32 @@
+$ python -m edge_or_noise idea "At 12:00, trade in the direction of the move since the 09:30 open; exit at 15:59. Use a stop at a quarter of the average 09:30–16:00 range over the last 20 days." --local --yes --config demo/edge.toml --rules-dir demo/rules
+Translating with qwen3:30b-a3b on this machine (Ollama). On a CPU this can take a few minutes.
+Rule written to demo\rules\direction-since-0930-1200-80af53f8.toml:
+
+# Rule file written by the edge-or-noise agent. Once locked, any change is a new trial.
+
+[meta]
+name = "direction-since-0930-1200"
+hypothesis = "Trades the direction of the move from the open to 12:00, exiting at 15:59 with a stop based on the average daily range over the last 20 days."
+author = "agent"
+
+[signal]
+direction = "both"
+type = "direction_since"
+anchor_time = "09:30"
+entry_time = "12:00"
+
+[exit]
+time = "15:59"
+stop = { type = "range_fraction", fraction = 0.25, lookback_days = 20 }
+target = { type = "none" }
+
+
+Locking adds a trial for good: 2152 now, 2153 after.
+
+discover: n=1021 mean +0.0575 R t +1.35
+Verdict (decided by code): FAIL: t 1.35 is below the bar 4.23
+
+Commentary (from the model, not a verdict):
+Net return mean is 0.0575% (gross 0.0794%), below the baseline "always_long" (0.0240%) but not significantly better. Baseline "random_days" is negative (-0.0256%). The rule fails (t=1.35 < 4.23) due to low statistical significance. It shows poor year-to-year stability: 2019 (mean -19.94%) and 2023 (mean -5.22%) are negative, while 2020 and 2022 are positive but insufficient. Costs (1 point/trade) reduce gross to net, but the primary issue is the 2019 loss dragging the average down, making the result unstable and non-significant.
+
+[exit 0, 284 s]

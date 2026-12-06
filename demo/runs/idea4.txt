@@ -1,0 +1,38 @@
+$ python -m edge_or_noise idea "If the 10:00 price is above yesterday's close, buy at 15:30; if below, sell. Exit at 15:59." --local --yes --config demo/edge.toml --rules-dir demo/rules
+Translating with qwen3:30b-a3b on this machine (Ollama). On a CPU this can take a few minutes.
+Rule written to demo\rules\10am-above-close-1530-3101ce3a.toml:
+
+# Rule file written by the edge-or-noise agent. Once locked, any change is a new trial.
+
+[meta]
+name = "10am-above-close-1530"
+hypothesis = "The 10:00 open relative to yesterday's close indicates the direction of the day's momentum, and entering at 15:30 captures the continuation of that momentum until the close."
+author = "agent"
+
+[signal]
+direction = "both"
+type = "direction_vs_prior_close"
+entry_time = "15:30"
+fade = false
+min_move_pct = 0.0
+signal_time = "10:00"
+
+[exit]
+time = "15:59"
+stop = { type = "none" }
+target = { type = "none" }
+
+Where the rule differs from the idea, or fills in something it left open:
+  - The idea does not specify a minimum move, so min_move_pct is set to 0 (any move triggers the trade).
+  - The idea does not restrict to one side, so signal.direction is set to 'both'.
+  - The idea does not specify to fade, so fade is set to false.
+
+Locking adds a trial for good: 2150 now, 2151 after.
+
+discover: n=959 mean -1.9450 bp t -1.52
+Verdict (decided by code): FAIL: t -1.52 is below the bar 4.23
+
+Commentary (from the model, not a verdict):
+Net mean: -1.94 bps (t=-1.52, below bar 4.23). Gross mean: -1.12 bps. Both baselines outperform: "always_long" (-1.35 bps) and "random_days" (-0.87 bps). Yearly results are unstable: 2020 positive (4.48 bps), but 2021-2023 negative (mean -4.29 bps). Costs (1.0 point) and negative years (2021-2023) carry the result. Gross performance still fails against baselines.
+
+[exit 0, 364 s]

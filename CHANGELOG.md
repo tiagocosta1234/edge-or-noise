@@ -25,6 +25,12 @@ All notable changes to this project are listed here. The format follows
 - The agent can run on your own machine: `idea "..." --local [MODEL]` uses a model under Ollama
   (default `qwen3:30b-a3b`), free and offline. The reply is held to the same JSON schema, at
   temperature 0 with a fixed seed. Lock entries record `source: local`, the model and its digest.
+- The six-idea demo, run once on 6 Dec 2026 with the local model. Five of six outcomes match the
+  pre-registration: ideas 1-2 refused, ideas 4-6 FAIL. Idea 3, the gap fade, was refused when it should
+  have been translated. Results, mistakes and the model's commentary errors are in `demo/RESULTS.md`,
+  and the run logs, rule files and demo trial log are committed. A dated errata section in
+  `demo/README.md` corrects the pre-registered trade-count check. A test keeps the committed demo record
+  consistent without market data.
 - Lock entries can carry provenance (the idea text, the model's caveats, request IDs) without changing
   the rule hash.
 - A test pins the hash of the example H3 rule, so a change to the rule defaults can't silently unlock
