@@ -105,7 +105,7 @@ python -m edge_or_noise idea "At noon, trade in the direction of the move since 
 2. **Say what changed.** Every place the rule differs from the idea, or fills in something the idea left open, is listed. If the rule language can't express the idea exactly, the command stops there and **nothing is locked**. It never quietly approximates.
 3. **You approve.** It shows the rule and how many trials locking it will make, then asks. `--yes` skips the question.
 4. **Lock and discover.** The lock entry records the idea text, the listed differences, and which model wrote the rule.
-5. **Verdict by code, commentary by the model.** The pass/fail line comes from the runner. The model then comments on the discovery run only; it never receives confirmation results.
+5. **Verdict by code, commentary by the model.** The pass/fail line comes from the runner. The model then comments on the discovery run only, quoting numbers and comparisons that code worked out, with their units; it never receives confirmation results.
 
 There is no path from the agent to `confirm`. Confirmation stays a command you run yourself.
 

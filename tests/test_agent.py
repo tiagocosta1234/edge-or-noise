@@ -2,6 +2,7 @@
 
 import json
 import urllib.error
+from pathlib import Path
 from types import SimpleNamespace
 
 import anthropic
@@ -237,7 +238,7 @@ def test_idea_command_full_flow(tmp_path, capsys):
     assert "discovery" in kinds and "confirmation" not in kinds
 
     body = json.loads(client.requests[1]["messages"][0]["content"])
-    assert set(body) == {"rule", "verdict", "discovery"}
+    assert set(body) == {"rule", "verdict", "facts", "discovery"}
     assert set(body["discovery"]) <= set(agent.COMMENT_FIELDS)  # no data path, no engine version
     assert body["discovery"]["window"] == ["2020-01-01", "2020-12-31"]  # the discovery window only
     for req in client.requests:
@@ -499,3 +500,53 @@ def test_idea_local_runs_with_no_api_client(tmp_path, capsys, monkeypatch):
 def test_local_and_manual_cant_be_combined():
     with pytest.raises(SystemExit):
         main(["idea", H3_IDEA, "--local", "--manual"])
+
+
+# ------------------------------------------------------------------ commentary facts
+# In the six-idea demo the local model wrote R values as percentages and called a net mean "below" a
+# baseline it beat. The fix: code states the units and makes every comparison. These use the demo's own
+# logged runs (demo/demo-trials.jsonl) as fixtures.
+def _demo_run(seq):
+    path = Path(__file__).parents[1] / "demo" / "demo-trials.jsonl"
+    entry = json.loads(path.read_text(encoding="utf-8").splitlines()[seq])
+    assert entry["kind"] == "discovery"
+    return entry["payload"]
+
+
+def test_facts_for_an_R_run_state_the_unit_and_the_right_baseline_comparison():
+    shown = {k: v for k, v in _demo_run(6).items() if k in agent.COMMENT_FIELDS}  # idea 6
+    f = agent.comment_facts(shown)
+    assert "Not a percentage" in f["unit"]
+    assert f["net"] == "mean +0.0575 R, t +1.35, n 1021"
+    assert f["net_vs_baselines"]["always_long"] == "net mean +0.0575 R is above the always_long mean +0.0240 R"
+    assert f["years"]["2019"] == "mean -0.1994 R, n 42"
+    assert f["positive_years"] == "2 of 5: 2020, 2022"
+    assert "%" not in json.dumps({k: v for k, v in f.items() if k != "unit"})
+
+
+def test_facts_for_a_bp_run():
+    shown = {k: v for k, v in _demo_run(2).items() if k in agent.COMMENT_FIELDS}  # idea 4
+    f = agent.comment_facts(shown)
+    assert f["unit"].startswith("bp:")
+    assert f["net"] == "mean -1.94 bp, t -1.52, n 959"
+    assert f["gross"] == "mean -1.12 bp, t -0.88"
+    assert f["costs"] == "average cost per trade +0.82 bp"
+    assert all("is not above" in s for s in f["net_vs_baselines"].values())
+    assert f["years"]["2022"] == "mean -4.29 bp, n 228"
+    assert f["positive_years"] == "1 of 5: 2020"
+
+
+def test_facts_with_no_trades_are_left_out():
+    shown = {"metric": "R", "summary": {"n": 0}, "gross_summary": {"n": 0}, "baselines": {}, "by_year": {}}
+    assert agent.comment_facts(shown) == {"unit": agent.UNITS["R"]}
+
+
+def test_comment_sends_the_facts_and_the_unit_rule():
+    payload = _demo_run(6)
+    client = FakeClient(_reply("Fine."))
+    assert agent.comment({"meta": {}}, payload, "FAIL", client=client) == "Fine."
+    req = client.requests[0]
+    assert "never write R or bp as a percentage" in req["system"]
+    body = json.loads(req["messages"][0]["content"])
+    assert body["facts"] == agent.comment_facts(body["discovery"])
+    assert "parquet" not in json.dumps(body)  # the data file stays out, facts included
