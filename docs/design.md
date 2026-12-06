@@ -51,6 +51,7 @@ Parquet or CSV with columns `ts, open, high, low, close, volume`. `ts` is a UTC 
 - **Sessions:** only sessions with at least `min_rth_bars` regular-hours bars are traded. Half-days and sessions with missing data are skipped. Lookbacks such as the daily-range average use **all** sessions, shifted by one day, so they never include the trade day.
 - **Prices at a time:** the open of the 1-minute bar that *starts* at that time. If that bar is missing, the day is skipped.
 - **Entry** fills at the open of the entry-minute bar. That price is known at that moment, so there is no lookahead.
+- **Breakout entry** (`opening_range_breakout`): the range is the high and low of the bars starting in `[range_start, range_end)`; every one of them must exist. A break is the first bar starting in `[range_end, entry_until)` that closes strictly beyond the range. The trade enters at the open of the next bar, which must start the very next minute, or the day is skipped. With `both`, the first break either way decides the day; `long` or `short` watches only that side, as a resting stop order would. One trade a day at most. A day whose entry opens beyond the range's opposite edge is skipped, since the stop would sit on the wrong side.
 - **Stops and targets** are checked from the entry bar onward, the entry bar included, because its high and low happen after its open. If one bar hits both, the stop counts. Fills are at the stop or target price, with no extra slippage beyond the cost.
 - **Time exit:** the close of the last regular-hours bar at or before the exit time.
 - **Cost:** a fixed number of points per round trip, from the config.
@@ -66,7 +67,8 @@ Parquet or CSV with columns `ts, open, high, low, close, volume`. `ts` is a UTC 
 |---|---|---|
 | `direction_since` | `anchor_time`, `entry_time` | sign(price at entry_time − price at anchor_time). The anchor is the anchor_time price |
 | `direction_vs_prior_close` | `signal_time`, `entry_time`, `fade`, `min_move_pct` | sign(price at signal_time − prior close), reversed when `fade = true`. No trade if the move is under `min_move_pct` % of the prior close. Entry at `entry_time` (at or after `signal_time`). The anchor is the prior close |
+| `opening_range_breakout` | `range_start`, `range_end`, `entry_until` | Long on the first 1-minute close above the range high, short below the low, before `entry_until`; entry at the next bar's open (see *Breakout entry*). The anchor is the range's opposite edge |
 
-`direction` filter: `both`, `long` or `short`, applied to the trade side after any fade.
-Stops: `none`, `{type="points", points}`, `{type="range_fraction", fraction, lookback_days}` (fraction of the average regular-hours high-low range over the previous sessions), `{type="anchor"}` (distance |entry − anchor|, on the losing side of the entry; for a gap fade that's the gap's size beyond the entry, and a 1R target is the prior close).
+`direction` filter: `both`, `long` or `short`, applied to the trade side after any fade. For a breakout it decides which side of the range is watched.
+Stops: `none`, `{type="points", points}`, `{type="range_fraction", fraction, lookback_days}` (fraction of the average regular-hours high-low range over the previous sessions), `{type="anchor"}` (distance |entry − anchor|, on the losing side of the entry; for a gap fade that's the gap's size beyond the entry, and a 1R target is the prior close; for a breakout, the stop sits at the range's opposite edge).
 Targets: `none` or `{type="r_multiple", r}` (needs a stop).
