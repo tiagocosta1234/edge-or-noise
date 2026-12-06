@@ -12,7 +12,7 @@ Give it a trading idea in plain English. It turns the idea into exact rules, tes
 
 Lots of people are building AI agents that "find profitable strategies". Almost all of them overfit. An LLM that may keep tweaking until the backtest looks good will always find a winner. This project is built so the agent **can't do that**.
 
-> Status: **v0.1, with the v0.2 agent on `main`.** The data validator, the honest runner and the agent loop work. The agent can only express ideas the rule language covers: two signal types so far. See the [roadmap](#roadmap).
+> Status: **v0.2.** The data validator, the honest runner and the agent loop work, and the [six-idea demo](demo/RESULTS.md) has been run. The agent can only express ideas the rule language covers: two signal types so far. See the [roadmap](#roadmap).
 
 ## The no-cheat rules
 
@@ -44,7 +44,7 @@ agent ──► rule file (TOML) ──► lock (hash + timestamp) ──► tri
 
 See [`docs/design.md`](docs/design.md) for the full design and [`examples/rules/`](examples/rules/) for the rule file format.
 
-## Quick start (v0.1, no AI yet)
+## Quick start (the runner, no AI)
 
 ```
 pip install -e ".[dev]"
@@ -170,7 +170,7 @@ need no market data. Warnings fail the test suite. See [CONTRIBUTING.md](CONTRIB
 
 - **v0.0: data validator.** ✅
 - **v0.1: honest runner.** ✅ Locked rule files, a 1-minute bar simulator with costs, the discovery/confirmation split, baselines, a trial log and a generated markdown report. No AI yet.
-- **v0.2: agent in the loop.** Plain-English idea → rule file → run → report. The loop is built (above), with a no-API manual mode, and prior-close signals reproduce the hand-run gap and momentum results. The [six-idea demo](demo/RESULTS.md) has run once: five of six outcomes matched the pre-registration, both inexpressible ideas were refused, and the local model wrongly refused the gap fade. Still to do: make translation more reliable than one 30B local model.
+- **v0.2: agent in the loop.** ✅ Plain-English idea → rule file → run → report. The loop is built (above), with a no-API manual mode, and prior-close signals reproduce the hand-run gap and momentum results. The [six-idea demo](demo/RESULTS.md) has run once: five of six outcomes matched the pre-registration, both inexpressible ideas were refused, and the local model wrongly refused the gap fade. Known gap: translation with one 30B local model isn't fully reliable yet.
 - **v0.3: idea generation.** The agent proposes new ideas from what failed before, with a memory of past results.
 - **v0.4: several markets.** Runs a result on other markets automatically to check it isn't specific to one.
 - **Later:** a web dashboard of the scorecards, and export of rules that pass to NinjaScript strategy templates.
