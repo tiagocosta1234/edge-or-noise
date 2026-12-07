@@ -56,3 +56,6 @@ It passes only if, compared with v1 on both case files:
 
 If demo-3 turns correct under v2, that is reported, but it is not evidence on its own: the case has been
 seen.
+
+v2 was frozen at commit 74ce5e0 (branch `prompt-v2`, prompt hash `ad0602c8`) before any run on
+`cases-2.toml`. Its wording quotes none of the case texts. From here on the v2 text doesn't change.
