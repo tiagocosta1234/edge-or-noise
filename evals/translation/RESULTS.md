@@ -39,3 +39,20 @@ The breakout signal will be prompt v1, and it changes the prompt and the schema.
 16 cases to check it doesn't hurt translations that already worked. A fix aimed at the demo-3 miss will
 be v2, tuned on dev only and scored once on held-out. With 8 held-out cases, one case is 12.5 points, so
 no single change will be called an improvement on that alone.
+
+### Plan for v2, written on 7 Dec 2026 before running it
+
+The plan above won't work as written: under v0 every dev case was already correct, so dev can't show
+whether a fix for the gap-fade miss works, and the held-out case that failed has now been read. So v2 is
+tried on a second case set, `cases-2.toml`, written before any run of it. Its dev cases reword the
+failure ("the same distance on the other side", "risk equal to reward") and add breakout ideas; its
+held-out cases are fresh text but not blind, because they were written after seeing the failure.
+
+v2 must be a general instruction about stops and R targets, not a patch keyed to the demo-3 wording.
+It passes only if, compared with v1 on both case files:
+
+- false acceptances stay at 0, and
+- no case that v1 got right becomes wrong.
+
+If demo-3 turns correct under v2, that is reported, but it is not evidence on its own: the case has been
+seen.
