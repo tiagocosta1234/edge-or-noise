@@ -20,6 +20,12 @@ All notable changes to this project are listed here. The format follows
 - The translation eval's baseline, prompt v0 with `qwen3:30b-a3b`: 15 of 16 correct, no false
   acceptances, and one false refusal (the demo's gap-fade wording). Results are in
   `evals/translation/RESULTS.md`, and the full run is in `evals/translation/scored/`.
+- A second eval set, `evals/translation/cases-2.toml` (10 cases: rewordings of the gap-fade miss and
+  breakout ideas), and the rule a prompt change must pass, both written before any run.
+- Eval results for prompt v1 (the breakout): 15 of 16 on the first set, every outcome the same as v0, and
+  9 of 10 on the second. A prompt v2 aimed at the gap-fade miss fixed it but moved one breakout case
+  from right to wrong, so it failed the pre-registered rule and was not merged. Details in
+  `evals/translation/RESULTS.md`.
 - Dependabot keeps the CI actions up to date, grouped into one monthly update.
 - Signal type `opening_range_breakout` (`range_start`, `range_end`, `entry_until`): long on the first
   1-minute close above the opening range, short below it, entering at the next bar's open. With `long` or
