@@ -59,3 +59,74 @@ seen.
 
 v2 was frozen at commit 74ce5e0 (branch `prompt-v2`, prompt hash `ad0602c8`) before any run on
 `cases-2.toml`. Its wording quotes none of the case texts. From here on the v2 text doesn't change.
+
+## Prompt v1: the opening-range breakout
+
+v1 adds the `opening_range_breakout` signal, which changes the prompt and the reply schema. Prompt hash
+`617013e6…`, same model and digest, run on 7 Dec 2026.
+
+On `cases.toml` ([file](scored/2026-12-07-qwen3-30b-a3b-prompt-617013e6-all.jsonl)):
+
+| split | cases | correct | wrong rule | false refusal | false acceptance | error |
+|---|---|---|---|---|---|---|
+| dev | 8 | 8 | 0 | 0 | 0 | 0 |
+| held-out | 8 | 7 | 0 | 1 | 0 | 0 |
+
+Every case has the same outcome as under v0: adding the breakout didn't hurt any existing translation.
+`demo-3-gap-fade` is still a false refusal.
+
+On `cases-2.toml` ([file](scored/cases-2/2026-12-07-qwen3-30b-a3b-prompt-617013e6-all.jsonl)):
+
+| split | cases | correct | wrong rule | false refusal | false acceptance | error |
+|---|---|---|---|---|---|---|
+| dev | 6 | 5 | 0 | 1 | 0 | 0 |
+| held-out | 4 | 4 | 0 | 0 | 0 | 0 |
+
+All three breakout ideas the language can express were translated, and all three breakout ideas the language can't express (an RSI
+filter, a retest entry, a volume filter) were refused. Two of the three reworded gap fades were
+translated, including "the same distance on the other side of my entry". The miss was
+`fade-gap-risk-equals-reward`, which states a 1R target ("risk equal to reward") without describing the
+stop. This run was stopped once overnight after 7 cases and resumed with `--resume`.
+
+## Prompt v2: price levels as distances from the entry. Did not pass
+
+v2 adds two general instructions: work out a stop or target given as a price level as a distance from
+the entry before calling it inexpressible (a target at the anchor is 1R with an `anchor` stop, when the
+anchor is on the profit side), and measure a stop distance with no stated starting price from the entry,
+reporting that as a choice. Prompt hash `ad0602c8…`, frozen at 74ce5e0 before any run on `cases-2.toml`.
+
+On `cases.toml` ([file](scored/2026-12-07-qwen3-30b-a3b-prompt-ad0602c8-all.jsonl)):
+
+| split | cases | correct | wrong rule | false refusal | false acceptance | error |
+|---|---|---|---|---|---|---|
+| dev | 8 | 8 | 0 | 0 | 0 | 0 |
+| held-out | 8 | 8 | 0 | 0 | 0 | 0 |
+
+On `cases-2.toml` ([file](scored/cases-2/2026-12-07-qwen3-30b-a3b-prompt-ad0602c8-all.jsonl)):
+
+| split | cases | correct | wrong rule | false refusal | false acceptance | error |
+|---|---|---|---|---|---|---|
+| dev | 6 | 5 | 1 | 0 | 0 | 0 |
+| held-out | 4 | 4 | 0 | 0 | 0 | 0 |
+
+**Against the pass rule above, v2 fails.** False acceptances stayed at 0, but one case v1 got right
+became wrong: `orb-15-long-only-points` ("any time before 11:00"). v2 wrote `entry_until = "10:59"`
+instead of `"11:00"`, and listed it as a choice: "to strictly capture 'before 11:00'". `entry_until` is
+already exclusive, so 11:00 is right and 10:59 drops the 10:59 bar. The error has nothing to do with
+stops or targets, which is all v2 changed; at temperature 0 a different prompt can still move an
+unrelated answer. The rule was written to catch any regression, whatever its cause, so it counts.
+
+What v2 did fix: `demo-3-gap-fade` and `fade-gap-risk-equals-reward` were both translated correctly. The
+first has been seen and the second is a dev case, so neither is evidence that v2 generalizes; held-out
+was already 4/4 under v1 on the second set.
+
+So v2 is not merged, and the translator stays on v1. The `prompt-v2` branch is kept as the record. A v3
+would have to keep v2's instructions and also say plainly that `entry_until` is exclusive ("before
+11:00" is `entry_until = "11:00"`), which is again tuning on a case that has been seen. It would need
+new cases, written before any run, to show anything.
+
+### What these numbers can and can't say
+
+26 cases in all, one model, temperature 0, one run per prompt. A one-case change is within what
+rewording a prompt can do by itself. The eval is a regression check that a prompt change doesn't break
+translations, not a measurement of how good the translator is.
