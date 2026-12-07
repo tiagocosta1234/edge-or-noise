@@ -127,6 +127,18 @@ def test_main_writes_a_header_every_case_and_a_summary(tmp_path, cases, monkeypa
     assert [p.name for p in tmp_path.iterdir()] == ["scored"]  # no trial log, no rule files
 
 
+def test_each_case_file_gets_its_own_results_file(tmp_path, cases):
+    other = tmp_path / "cases-2.toml"
+    other.write_bytes(CASES.read_bytes())
+    out_dir = tmp_path / "scored"
+    for path in (CASES, other):
+        argv = ["--split", "dev", "--cases", str(path), "--out-dir", str(out_dir)]
+        assert evaluate.main(argv, backend=FakeBackend(_perfect(cases))) == 0
+    names = sorted(p.name for p in out_dir.glob("*.jsonl"))
+    assert len(names) == 2
+    assert names[0].endswith("-cases-2-dev.jsonl") and names[1].endswith("-cases-dev.jsonl")
+
+
 def test_the_eval_builds_only_a_local_backend(tmp_path, cases, monkeypatch):
     made = []
 

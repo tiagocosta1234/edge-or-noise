@@ -231,7 +231,8 @@ def main(argv: list[str] | None = None, backend: agent.Backend | None = None) ->
         slug = a.model.replace(":", "-").replace("/", "-")
         out_dir = Path(a.out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
-        out = out_dir / f"{now:%Y-%m-%d}-{slug}-prompt-{header['prompt_sha256'][:8]}-{a.split}.jsonl"
+        stem = Path(a.cases).stem  # two case files run on the same day must not share a name
+        out = out_dir / f"{now:%Y-%m-%d}-{slug}-prompt-{header['prompt_sha256'][:8]}-{stem}-{a.split}.jsonl"
         if out.exists():
             print(f"{out} exists: a run is never overwritten. Use --resume, or move it.", file=sys.stderr)
             return 2
