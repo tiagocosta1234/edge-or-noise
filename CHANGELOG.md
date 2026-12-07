@@ -34,6 +34,9 @@ All notable changes to this project are listed here. The format follows
   only been tested on synthetic sessions; no breakout rule has been run on real data.
 
 ### Changed
+- Eval results files are named after their case file too (`...-prompt-<hash>-<cases>-<split>.jsonl`):
+  two case files run on the same day had the same name, and the overwrite guard refused the second.
+  Runs from before this change keep their old names.
 - The README opens with real output from the demo: one rule that ran and failed the bar, and one idea
   that was refused.
 - Each trade now records its entry minute (`entry_min`), and the baselines replay every trade at its own
