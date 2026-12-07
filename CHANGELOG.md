@@ -17,6 +17,9 @@ All notable changes to this project are listed here. The format follows
   overwrites an existing results file.
 - Eval runs also record a hash of the reply's JSON schema. The schema is built from the rule language, so
   a new signal or stop type changes it even when the prompt text doesn't, and `--resume` refuses then.
+- The translation eval's baseline, prompt v0 with `qwen3:30b-a3b`: 15 of 16 correct, no false
+  acceptances, and one false refusal (the demo's gap-fade wording). Results are in
+  `evals/translation/RESULTS.md`, and the full run is in `evals/translation/scored/`.
 - Dependabot keeps the CI actions up to date, grouped into one monthly update.
 
 ### Changed
