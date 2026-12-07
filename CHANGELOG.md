@@ -34,6 +34,11 @@ All notable changes to this project are listed here. The format follows
   entry minute. Results for the existing signal types are unchanged.
 - The translation prompt and the reply schema describe the breakout, so translation scores from before
   this change belong to the previous prompt version.
+- Translation prompt v2: ideas that give a stop or target as a price level are worked out as distances
+  from the entry before being called inexpressible, a target at the anchor is spelled out as a 1R
+  target with an anchor stop, and a stop distance with no stated starting price is measured from the
+  entry and reported as a choice. It aims at the demo's gap-fade refusal, but is written as a general instruction, not keyed
+  to that wording.
 
 ## [0.2.1] - 2026-12-06
 

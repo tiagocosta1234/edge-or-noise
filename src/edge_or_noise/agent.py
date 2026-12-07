@@ -195,6 +195,14 @@ Rules for you:
   missing in differences_from_idea. Never approximate silently.
 - If it is expressible but you had to choose something the idea left open (a time, a side), set
   expressible to true and list every such choice in differences_from_idea, in plain words.
+- Ideas often give a stop or target as a price level, or as a distance from some other price. Before
+  deciding it can't be expressed, work out each one as a distance from the entry and check whether a
+  stop type above gives that distance. A target at the anchor price is r_multiple with r = 1 and an
+  "anchor" stop, which is possible only when the anchor is on the profit side of the entry, as in a
+  fade; the stop is then the same distance on the other side of the entry. A target as far from the
+  entry as the stop is r = 1.
+- When an idea gives a stop as a distance but doesn't say which price it is measured from, measure it
+  from the entry and say so in differences_from_idea.
 - meta.name: short kebab-case. meta.hypothesis: one sentence on why the idea might work."""
 
 SYSTEM_COMMENT = """\

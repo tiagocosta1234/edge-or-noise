@@ -550,3 +550,24 @@ def test_comment_sends_the_facts_and_the_unit_rule():
     body = json.loads(req["messages"][0]["content"])
     assert body["facts"] == agent.comment_facts(body["discovery"])
     assert "parquet" not in json.dumps(body)  # the data file stays out, facts included
+
+
+def test_translate_prompt_turns_price_levels_into_distances_from_the_entry():
+    # Prompt v2: under v0 the model refused a gap fade with "target yesterday's close, stop the same
+    # distance on the other side", reading the stop as measured from the close and the target as a level
+    # the language can't hold. The engine side of the claim is tested in test_prior_close.py.
+    p = agent.SYSTEM_TRANSLATE
+    assert "distance from the entry" in p
+    assert "r = 1" in p and '"anchor" stop' in p
+    assert "doesn't say which price it is measured from" in p
+    fade = {
+        "signal": {
+            "type": "direction_vs_prior_close",
+            "signal_time": "09:30",
+            "entry_time": "09:30",
+            "fade": True,
+            "min_move_pct": 0.3,
+        },
+        "exit": {"stop": {"type": "anchor"}, "target": {"type": "r_multiple", "r": 1}},
+    }
+    assert normalize(fade)["exit"]["target"] == {"type": "r_multiple", "r": 1}
