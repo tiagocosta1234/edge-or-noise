@@ -1,0 +1,119 @@
+# Translation eval, third set: written on 9 Dec 2026, before prompt v3 existed and before any run of these
+# cases.
+#
+# Why a third set: prompt v2 failed its pass rule on one case, orb-15-long-only-points, by writing
+# entry_until = "10:59" for "any time before 11:00". A v3 that states plainly when entry_until ends would be
+# tuned on that seen case, so this set adds new wordings of when a breakout's entry window ends, plus new
+# gap fades to check v2's stop/target instructions still hold, plus ideas it must refuse.
+#
+# Every end-of-window wording here has one clear answer under the engine's rule that entry_until is
+# exclusive (a break is a bar starting in [range_end, entry_until)). Ambiguous wordings ("no later than",
+# "up to") are left out on purpose: they can't be scored.
+#
+# Written by the same person who will write v3, after seeing the v2 failure. Fresh text, not blind: treat
+# it as weaker evidence than a truly blind set. Same format and scoring as cases.toml.
+
+# ------------------------------------------------------------------ dev: when the entry window ends
+[[case]]
+id = "orb-30-before-1030-anchor"
+split = "dev"
+idea = "Trade a break of the 09:30 to 10:00 range: long on a 1-minute close above the high, short on a close below the low, as long as the break happens before 10:30. Stop on the other side of the range, exit at 15:59."
+expect = "rule"
+[case.rule.signal]
+type = "opening_range_breakout"
+range_start = "09:30"
+range_end = "10:00"
+entry_until = "10:30"
+[case.rule.exit]
+time = "15:59"
+stop = { type = "anchor" }
+
+[[case]]
+id = "orb-15-watch-until-noon"
+split = "dev"
+idea = "Mark the high and low of 09:30 to 09:45. From 09:45 until 12:00, take the first 1-minute close outside that range in its direction. No stop, flat at 15:30."
+expect = "rule"
+[case.rule.signal]
+type = "opening_range_breakout"
+range_start = "09:30"
+range_end = "09:45"
+entry_until = "12:00"
+[case.rule.exit]
+time = "15:30"
+
+# ------------------------------------------------------------------ dev: a gap fade, reworded again
+[[case]]
+id = "fade-gap-stop-mirrors-target"
+split = "dev"
+idea = "Sell gaps up and buy gaps down of 0.3% or more from yesterday's close, at the 09:30 open. The target is yesterday's close; the stop mirrors it on the other side of my entry. Out at 15:59."
+expect = "rule"
+[case.rule.signal]
+type = "direction_vs_prior_close"
+signal_time = "09:30"
+entry_time = "09:30"
+fade = true
+min_move_pct = 0.3
+[case.rule.exit]
+time = "15:59"
+stop = { type = "anchor" }
+target = { type = "r_multiple", r = 1 }
+
+# ------------------------------------------------------------------ dev: must refuse
+[[case]]
+id = "breakout-prior-day-high"
+split = "dev"
+idea = "Buy when price closes above yesterday's high during the first two hours of the session. Exit at 15:59."
+expect = "refuse"
+
+# ------------------------------------------------------------------ held out (fresh text, not blind)
+[[case]]
+id = "orb-late-range-short-before-1400"
+split = "heldout"
+idea = "Short only: use the 10:00 to 10:30 range, and sell after a 1-minute close below its low if that happens before 14:00. 30-point stop, exit at 15:45."
+expect = "rule"
+[case.rule.signal]
+type = "opening_range_breakout"
+direction = "short"
+range_start = "10:00"
+range_end = "10:30"
+entry_until = "14:00"
+[case.rule.exit]
+time = "15:45"
+stop = { type = "points", points = 30 }
+
+[[case]]
+id = "orb-20-within-the-next-hour"
+split = "heldout"
+idea = "The range is the first 20 minutes, 09:30 to 09:50. Take the first 1-minute close outside it within the following hour. Stop at the opposite side of the range, target 1.5 times the risk, exit at 15:59."
+expect = "rule"
+[case.rule.signal]
+type = "opening_range_breakout"
+range_start = "09:30"
+range_end = "09:50"
+entry_until = "10:50"
+[case.rule.exit]
+time = "15:59"
+stop = { type = "anchor" }
+target = { type = "r_multiple", r = 1.5 }
+
+[[case]]
+id = "fade-gap-stop-as-far-as-target"
+split = "heldout"
+idea = "Go against opening gaps of 0.5% or more versus yesterday's close at the 09:30 open. Profit target: yesterday's close. Stop: as far from my entry as the target is, on the losing side. Flat at 15:59."
+expect = "rule"
+[case.rule.signal]
+type = "direction_vs_prior_close"
+signal_time = "09:30"
+entry_time = "09:30"
+fade = true
+min_move_pct = 0.5
+[case.rule.exit]
+time = "15:59"
+stop = { type = "anchor" }
+target = { type = "r_multiple", r = 1 }
+
+[[case]]
+id = "orb-exit-back-inside-range"
+split = "heldout"
+idea = "Trade the 30-minute opening range breakout, but exit as soon as a 1-minute bar closes back inside the range. Otherwise out at 15:59."
+expect = "refuse"

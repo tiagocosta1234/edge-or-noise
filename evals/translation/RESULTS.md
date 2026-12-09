@@ -130,3 +130,25 @@ new cases, written before any run, to show anything.
 26 cases in all, one model, temperature 0, one run per prompt. A one-case change is within what
 rewording a prompt can do by itself. The eval is a regression check that a prompt change doesn't break
 translations, not a measurement of how good the translator is.
+
+## Prompt v3: plan and pass rule, written on 9 Dec 2026 before v3 existed
+
+v3 keeps v2's two instructions about stops and targets given as price levels, and adds one general fix
+to the rule language's description: the breakout's entry window ends just before `entry_until`, which
+is already how the engine works (a break is a bar starting in [range_end, entry_until)). The fix
+describes the field; it quotes no case text and isn't tied to any one time.
+
+That fix is aimed at a case that has been seen (`orb-15-long-only-points`), so a third set,
+`cases-3.toml`, was written before v3 and before any run of it: four new wordings of where the entry
+window ends, two reworded gap fades, and two ideas that must be refused. Like cases-2, it's fresh text
+but not blind.
+
+v1 (the prompt on `main`) is run on `cases-3.toml` too, as the baseline. v3 passes only if, compared
+with v1 on all three case files:
+
+- false acceptances stay at 0, and
+- no case that v1 got right becomes wrong.
+
+`orb-15-long-only-points` and the gap fades v2 fixed are reported, but they've been seen, so they aren't
+evidence on their own. With 8 new cases, one case is 12.5 points; a pass means "no regression found",
+not "v3 is better".
