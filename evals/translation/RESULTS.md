@@ -152,3 +152,6 @@ with v1 on all three case files:
 `orb-15-long-only-points` and the gap fades v2 fixed are reported, but they've been seen, so they aren't
 evidence on their own. With 8 new cases, one case is 12.5 points; a pass means "no regression found",
 not "v3 is better".
+
+v3 was frozen on branch `prompt-v3` (prompt hash `6f53c90d`) before any run of any case file. From here
+on the v3 text doesn't change. The v1 baseline on `cases-3.toml` uses prompt hash `617013e6`.

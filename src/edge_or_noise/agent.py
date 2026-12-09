@@ -161,9 +161,11 @@ signal.type "direction_vs_prior_close": compare the open of the bar at signal_ti
   Entry is at the open of the bar at entry_time (at or after signal_time). Gaps are this type with
   signal_time = the session open. Fields: signal_time, entry_time, fade, min_move_pct.
 signal.type "opening_range_breakout": the range is the high and low of the bars starting from
-  range_start up to (not including) range_end. From range_end until entry_until, the first 1-minute bar
-  that closes above the range high -> long, below the range low -> short; entry is at the open of the
-  next bar. At most one trade a day; no break before entry_until -> no trade. The anchor is the range's
+  range_start up to (not including) range_end. From range_end up to (not including) entry_until, the
+  first 1-minute bar that closes above the range high -> long, below the range low -> short; entry is at
+  the open of the next bar. At most one trade a day; no break before entry_until -> no trade. entry_until
+  is the time the entry window ends, written as that time: the bar starting at entry_until is already
+  outside the window, so don't subtract a minute. The anchor is the range's
   opposite edge (the low for a long, the high for a short). Fields: range_start, range_end, entry_until.
 signal.direction: "both", or "long"/"short" to take only that trade side (after any fade). For a breakout,
   "long" or "short" watches only that side of the range.
@@ -195,6 +197,14 @@ Rules for you:
   missing in differences_from_idea. Never approximate silently.
 - If it is expressible but you had to choose something the idea left open (a time, a side), set
   expressible to true and list every such choice in differences_from_idea, in plain words.
+- Ideas often give a stop or target as a price level, or as a distance from some other price. Before
+  deciding it can't be expressed, work out each one as a distance from the entry and check whether a
+  stop type above gives that distance. A target at the anchor price is r_multiple with r = 1 and an
+  "anchor" stop, which is possible only when the anchor is on the profit side of the entry, as in a
+  fade; the stop is then the same distance on the other side of the entry. A target as far from the
+  entry as the stop is r = 1.
+- When an idea gives a stop as a distance but doesn't say which price it is measured from, measure it
+  from the entry and say so in differences_from_idea.
 - meta.name: short kebab-case. meta.hypothesis: one sentence on why the idea might work."""
 
 SYSTEM_COMMENT = """\
