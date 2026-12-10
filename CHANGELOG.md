@@ -6,6 +6,8 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-10
+
 ### Added
 - `propose` (v0.3): the model suggests up to `--n` ideas (at most 5) from what has been tried, and each
   one goes the `idea` way: translate, show the rule and the bar now and after, lock if you approve,
@@ -37,6 +39,8 @@ All notable changes to this project are listed here. The format follows
   9 of 10 on the second. A prompt v2 aimed at the gap-fade miss fixed it but moved one breakout case
   from right to wrong, so it failed the pre-registered rule and was not merged. Details in
   `evals/translation/RESULTS.md`.
+- A release workflow builds the package and uploads it to PyPI when a GitHub release is published, with
+  PyPI trusted publishing (no stored token). It refuses a tag that doesn't match the package version.
 - Dependabot keeps the CI actions up to date, grouped into one monthly update.
 - Signal type `opening_range_breakout` (`range_start`, `range_end`, `entry_until`): long on the first
   1-minute close above the opening range, short below it, entering at the next bar's open. With `long` or
@@ -129,7 +133,8 @@ All notable changes to this project are listed here. The format follows
   agreement with a second data source. Available as `python -m edge_or_noise.validate`.
 - Project skeleton, design document and rule format.
 
-[Unreleased]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/tiagocosta1234/edge-or-noise/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.2.1...v1.0.0
 [0.2.1]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tiagocosta1234/edge-or-noise/compare/v0.0.1...v0.1.0

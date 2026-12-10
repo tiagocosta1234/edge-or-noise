@@ -13,7 +13,7 @@ Give it a trading idea in plain English. It turns the idea into exact rules, tes
 
 Lots of people are building AI agents that "find profitable strategies". Almost all of them overfit. An LLM that may keep tweaking until the backtest looks good will always find a winner. This project is built so the agent **can't do that**.
 
-> Status: **v0.2.** The data validator, the honest runner and the agent loop work, and the [six-idea demo](demo/RESULTS.md) has been run. The agent can only express ideas the rule language covers: three signal types so far (direction since a time, direction versus the prior close, and an opening-range breakout), with no indicators. See the [roadmap](#roadmap).
+> Status: **v1.0.** The data validator, the honest runner, the agent loop and `propose` (the model suggests ideas, under seven honesty rules) work, and the [six-idea demo](demo/RESULTS.md) has been run. The agent can only express ideas the rule language covers: three signal types so far (direction since a time, direction versus the prior close, and an opening-range breakout), with no indicators. See the [roadmap](#roadmap).
 
 ## What a run looks like
 
@@ -155,7 +155,27 @@ The reply goes through the same checks as an API reply: schema, rule validation,
 
 `python -m edge_or_noise.evaluate` scores a local model's translations against [16 ideas with known answers](evals/translation/cases.toml): ten with the correct rule and six the language can't express. Each case comes out as `correct`, `wrong_rule`, `false_refusal`, `false_acceptance` (an inexpressible idea turned into a rule, the worst outcome) or `error`. Translation sees no data, and the eval never locks a rule or writes to a trial log, so running it spends no trials.
 
-The cases were split before any run. The `dev` cases may be looked at while changing the prompt. The `heldout` cases, which include the six demo texts word for word, are scored once per prompt version. Every run records the model, its digest and a hash of the prompt and the cases. Results go to `evals/translation/scored/`, one line per case as it finishes, and each prompt version is summarised in [`evals/translation/RESULTS.md`](evals/translation/RESULTS.md). The translator's current prompt (v1) gets 15 of 16 correct on the first set and 9 of 10 on a second one, with no false acceptances. A v2 aimed at the gap-fade miss fixed it but broke a breakout case, so it failed the rule set before the run and wasn't merged. `--resume FILE` finishes an interrupted run, as long as the model, prompt and cases are unchanged.
+The cases were split before any run. The `dev` cases may be looked at while changing the prompt. The `heldout` cases, which include the six demo texts word for word, are scored once per prompt version. Every run records the model, its digest and a hash of the prompt and the cases. Results go to `evals/translation/scored/`, one line per case as it finishes, and each prompt version is summarised in [`evals/translation/RESULTS.md`](evals/translation/RESULTS.md). The translator's current prompt (v1) gets 15 of 16 correct on the first set, 9 of 10 on a second and 7 of 8 on a third, with no false acceptances. A v2 aimed at the gap-fade miss fixed it but broke a breakout case, so it failed the rule set before the run and wasn't merged. A v3 failed too (one false acceptance and three regressions on a third case set), so the translator still uses v1. `--resume FILE` finishes an interrupted run, as long as the model, prompt and cases are unchanged.
+
+### Letting the model suggest ideas (`propose`)
+
+```
+python -m edge_or_noise propose --n 3 --local
+```
+
+An agent that reads past results and suggests the next variant is the textbook way to overfit, so `propose` runs under rules written down [before any code](docs/v0.3-propose.md), each one enforced in code and tested:
+
+1. **Every locked proposal is a trial.** It raises the Bonferroni bar for every rule, like any other lock. A proposal that is never locked never touched data and doesn't count.
+2. **The bar is shown before every lock**, also with `--yes`: "bar now t X, after this lock t Y". The session ends with how many trials it added and how far the bar moved.
+3. **The model never sees confirmation results.** It gets each locked rule with its discovery numbers (n, mean, t, win %) and its verdict under the current bar. No prices, no confirmation, no data fingerprints. A test checks what is actually sent.
+4. **No silent parameter tweaks.** An exact duplicate of a locked rule is skipped. A near-duplicate, where only numbers or times differ, isn't locked unless you pass `--allow-near`, and then it's a trial and the lock says which rule it copies.
+5. **At most 5 ideas a session** (`--n`, default 3). More ideas only means more trials for the same evidence.
+6. **Provenance on every lock.** The lock keeps the translator's record and adds the propose session, the model, the prompt's hash and the model's reason. The report says which trials a model suggested.
+7. **The translator gets the idea text only**, never the model's reason or past results, because that's the input the translation eval measured.
+
+Each idea then goes the `idea` way: translate, check, approve, lock, discover. A rule the config can't run (a prior-close signal with no roll calendar) is never locked. `propose` never runs confirmation, and there is no automatic loop: one session is one command a person starts.
+
+What it doesn't do yet: nobody has measured whether the model's ideas are any good. That needs its own pre-registered check, planned after v1.0.
 
 ## Where this came from
 
@@ -208,7 +228,7 @@ need no market data. Warnings fail the test suite. See [CONTRIBUTING.md](CONTRIB
 - **v0.0: data validator.** ✅
 - **v0.1: honest runner.** ✅ Locked rule files, a 1-minute bar simulator with costs, the discovery/confirmation split, baselines, a trial log and a generated markdown report. No AI yet.
 - **v0.2: agent in the loop.** ✅ Plain-English idea → rule file → run → report. The loop is built (above), with a no-API manual mode, and prior-close signals reproduce the hand-run gap and momentum results. The [six-idea demo](demo/RESULTS.md) has run once: five of six outcomes matched the pre-registration, both inexpressible ideas were refused, and the local model wrongly refused the gap fade. Known gap: translation with one 30B local model isn't fully reliable yet.
-- **v0.3: idea generation.** The agent proposes new ideas from what failed before, with a memory of past results.
+- **v0.3 / v1.0: idea generation.** ✅ `propose`: the model suggests ideas from the trial log under seven honesty rules ([above](#letting-the-model-suggest-ideas-propose)). The trial log is its only memory.
 - **v0.4: several markets.** Runs a result on other markets automatically to check it isn't specific to one.
 - **Later:** a web dashboard of the scorecards, and export of rules that pass to NinjaScript strategy templates.
 
