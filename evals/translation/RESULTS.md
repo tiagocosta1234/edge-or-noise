@@ -155,3 +155,47 @@ not "v3 is better".
 
 v3 was frozen on branch `prompt-v3` (prompt hash `6f53c90d`) before any run of any case file. From here
 on the v3 text doesn't change. The v1 baseline on `cases-3.toml` uses prompt hash `617013e6`.
+
+## Prompt v3 results: did not pass
+
+Run on 9–10 Dec 2026, local `qwen3:30b-a3b`, temperature 0, prompt hash `6f53c90d` against v1 `617013e6`.
+
+On `cases-3.toml`, v1 ([file](scored/cases-3/2026-12-09-qwen3-30b-a3b-prompt-617013e6-cases-3-all.jsonl)):
+
+| split | cases | correct | wrong rule | false refusal | false acceptance | error |
+|---|---|---|---|---|---|---|
+| dev | 4 | 4 | 0 | 0 | 0 | 0 |
+| held-out | 4 | 3 | 1 | 0 | 0 | 0 |
+
+On `cases-3.toml`, v3 ([file](scored/cases-3/2026-12-10-qwen3-30b-a3b-prompt-6f53c90d-cases-3-all.jsonl)):
+
+| split | cases | correct | wrong rule | false refusal | false acceptance | error |
+|---|---|---|---|---|---|---|
+| dev | 4 | 3 | 1 | 0 | 0 | 0 |
+| held-out | 4 | 2 | 1 | 0 | 1 | 0 |
+
+On `cases-2.toml`, v3 ([file](scored/cases-2/2026-12-10-qwen3-30b-a3b-prompt-6f53c90d-cases-2-all.jsonl)): 9/10, the same total as v1.
+On `cases.toml`, v3 ([file](scored/2026-12-10-qwen3-30b-a3b-prompt-6f53c90d-cases-all.jsonl)): 16/16, v1 15/16.
+
+**Against the pass rule, v3 fails on both counts.**
+
+- **One false acceptance:** `orb-exit-back-inside-range` ("exit as soon as a bar closes back inside the
+  range") can't be written in the rule language, and v1 refused it. v3 turned it into a rule with an
+  `anchor` stop and said so in its notes ("rather than waiting for bar to close inside range"). Noting
+  the difference doesn't make it a refusal.
+- **Three cases v1 got right became wrong:**
+  - `orb-15-long-only-points`, the case v3 was written for: still `entry_until = "10:59"` for "before
+    11:00", with the same reasoning as v2 ("to exclude the bar that ends at 11:00").
+  - `orb-late-range-short-before-1400`: `"13:59"` for "before 14:00", the same mistake on a new wording.
+  - `fade-gap-stop-mirrors-target`: an `anchor` stop with a 1R target, which puts the stop on the wrong
+    side for a fade, where v1 had it right.
+
+The added sentence that `entry_until` is exclusive didn't change the model's answer: it still reads
+"before 11:00" as "the bar must close before 11:00" and subtracts a minute. On the stop and target side,
+v2's instructions fixed two gap fades (`demo-3-gap-fade`, `fade-gap-risk-equals-reward`) and
+`fade-gap-stop-as-far-as-target`, but broke a third and opened one false acceptance.
+
+So v3 is not merged, the translator stays on v1, and the `prompt-v3` branch is kept as the record.
+Three prompt changes in a row have now moved unrelated answers. More rewording on the same 34 seen cases
+would be tuning on the test. If the `entry_until` misreading is fixed, the better place is the rule
+language itself (for example, accept an inclusive "last entry bar" field), with new cases written first.
