@@ -15,6 +15,31 @@ def _fmt(s: dict[str, Any], unit: str) -> str:
     return f"n={s['n']}, mean {s['mean']:+.4f} {unit}, t {s['t']:+.2f}, win {s['win_pct']:.1f}%"
 
 
+def origin(lock: dict[str, Any]) -> str:
+    """Who came up with a locked rule: "person" (a rule file), "translated" (a person's idea, a model
+    wrote the rule) or "proposed" (a model suggested the idea too, through ``propose``)."""
+    prov = lock["payload"].get("provenance") or {}
+    if "propose" in prov:
+        return "proposed"
+    return "translated" if prov.get("source") else "person"
+
+
+def _origin_line(lock: dict[str, Any]) -> str:
+    prov = lock["payload"].get("provenance") or {}
+    kind = origin(lock)
+    if kind == "person":
+        return "Origin: rule file written by a person."
+    if kind == "translated":
+        return f'Origin: a person\'s idea, rule written by a model ({prov["source"]}): "{prov.get("idea", "")}"'
+    pr = prov["propose"]
+    approved = "locked with --yes" if pr.get("approved") == "--yes" else "approved by a person"
+    near = f"; **near-duplicate of `{pr['near_duplicate_of'][:12]}`**" if pr.get("near_duplicate_of") else ""
+    return (
+        f"Origin: **suggested by a model** (propose session `{pr.get('session_id', '')}`, {pr.get('model', '')}, "
+        f'{approved}{near}): "{prov.get("idea", "")}" Its reason: {pr.get("why", "")}'
+    )
+
+
 def build_report(cfg: Config) -> str:
     log = TrialLog(cfg.trial_log)
     try:
@@ -32,6 +57,8 @@ def build_report(cfg: Config) -> str:
         cfg_line = f"matches the log (`{pinned[:12]}`)"
     else:
         cfg_line = "**DIFFERENT from the one this log was started with: results below used other settings**"
+    locks = log.of_kind("lock")
+    by = {k: sum(origin(x) == k for x in locks) for k in ("person", "translated", "proposed")}
     lines = [
         "# edge-or-noise report",
         "",
@@ -42,18 +69,22 @@ def build_report(cfg: Config) -> str:
         + (f" + {prior} tried on this data before it started" if prior else "")
         + f"). Significance bar now: **t ≥ {bar:.2f}** "
         f"(two-sided, alpha {cfg.stats.alpha}, Bonferroni over all trials)",
+        f"- Where the locked rules came from: {by['person']} written by a person, {by['translated']} a person's "
+        f"idea translated by a model, **{by['proposed']} suggested by a model** (`propose`)",
         f"- Held-back data used: **{log.confirmations_served()}** confirmation run(s)",
         f"- Discovery {cfg.split.discovery[0]} → {cfg.split.discovery[1]}; "
         f"confirmation {cfg.split.confirmation[0]} → {cfg.split.confirmation[1]}",
         "",
     ]
-    for lock in log.of_kind("lock"):
+    for lock in locks:
         h = lock["rule_hash"]
         rule = lock["payload"]["rule"]
         lines += [
             f"## {rule['meta'].get('name') or h[:12]}  (`{h[:12]}`)",
             "",
             f"*{rule['meta'].get('hypothesis', '')}*",
+            "",
+            _origin_line(lock),
             "",
         ]
         disc = log.of_kind("discovery", h)

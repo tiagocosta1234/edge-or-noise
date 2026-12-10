@@ -15,6 +15,9 @@ All notable changes to this project are listed here. The format follows
   this config can't run is never locked. The rule and the bar are printed before each lock, also with
   `--yes`. Every lock records the session, the propose prompt's hash and the model's reason next to the
   translator's provenance. Rules and reasons: `docs/v0.3-propose.md`.
+- The report says where each locked rule came from: a rule file written by a person, a person's idea
+  translated by a model, or an idea a model suggested through `propose` (with its session, model, reason,
+  and whether it was approved or locked with `--yes`). The header counts all three.
 - A translation eval: `python -m edge_or_noise.evaluate` scores a local model against 16 ideas with
   known answers in `evals/translation/cases.toml`, split into dev and held-out before any run. It
   reports correct, wrong rule, false refusal, false acceptance and error separately. Every run records

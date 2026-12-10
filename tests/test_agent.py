@@ -582,6 +582,12 @@ def test_propose_command_full_flow(tmp_path, capsys, monkeypatch):
     assert chats[1]["messages"][1:] == [{"role": "user", "content": f"Idea:\n{H3_IDEA}"}]  # idea text only
     kinds = [e["kind"] for e in TrialLog(tmp_path / "trials.jsonl").entries()]
     assert "confirmation" not in kinds  # propose never confirms
+    # Rule 6: the report says which trials a machine suggested.
+    assert main(["report", "--config", str(cfg_path)]) == 0
+    report = capsys.readouterr().out
+    assert "0 written by a person, 0 a person's idea translated by a model, **1 suggested by a model**" in report
+    assert "Origin: **suggested by a model** (propose session `" in report and "locked with --yes" in report
+    assert f"Its reason: why: {H3_IDEA}" in report
 
 
 def test_propose_command_asks_before_each_lock(tmp_path, capsys, monkeypatch):
@@ -632,3 +638,15 @@ def test_propose_command_never_locks_a_rule_this_config_cant_run(tmp_path, capsy
     out = capsys.readouterr().out
     assert "Idea 1: can't run" in out and "roll_calendar" in out and "locked 0 new trials" in out
     assert _lock_entries(tmp_path) == []
+
+
+def test_report_tells_the_three_origins_apart(tmp_path, capsys):
+    from edge_or_noise.report import origin
+
+    def lock(prov):
+        return {"payload": {"rule": {}, **({"provenance": prov} if prov is not None else {})}}
+
+    assert origin(lock(None)) == "person"
+    assert origin(lock({"idea": "x", "source": "local"})) == "translated"
+    assert origin(lock({"idea": "x", "source": "manual"})) == "translated"
+    assert origin(lock({"idea": "x", "source": "local", "propose": {"source": "propose"}})) == "proposed"
