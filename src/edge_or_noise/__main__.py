@@ -6,6 +6,7 @@ python -m edge_or_noise idea "plain-English idea" [--yes] [--rules-dir DIR] [--c
 python -m edge_or_noise idea "plain-English idea" --local [MODEL]    (a model on this machine, via Ollama: free)
 python -m edge_or_noise idea "plain-English idea" --manual           (no API: writes a prompt to paste into a chat)
 python -m edge_or_noise idea "plain-English idea" --reply REPLY.json (no API: runs the reply the chat gave)
+python -m edge_or_noise propose [--n 3] [--local [MODEL]] [--yes] [--allow-near]  (the model suggests ideas)
 """
 
 from __future__ import annotations
@@ -106,12 +107,69 @@ def _idea(
     return 0
 
 
+def _ask(text: str) -> bool:
+    print(f"\n{text}")
+    return input("Lock it? [y/N] ").strip().lower() in ("y", "yes")
+
+
+def _propose(cfg: Any, n: int, rules_dir: str, yes: bool, client: Any, local: str | None, allow_near: bool) -> int:
+    """The model suggests up to n ideas from what has been tried -> each goes the `idea` way. Never confirms.
+
+    Honesty rules: docs/v0.3-propose.md. The model sees discovery summaries only, every lock is a trial,
+    and the bar is shown before each lock.
+    """
+    from . import agent, propose
+
+    log = open_log(cfg)
+    st = cfg.stats
+    backend: agent.Backend = agent.OllamaBackend(local) if local else agent.AnthropicBackend(client)
+    hist = propose.history(log, st.alpha, st.prior_trials, st.baseline_margin)
+    where = f"{local} on this machine (Ollama)" if local else "the API"
+    print(f"{hist['trials']} trials so far, bar t {hist['bar_t']:.2f}. Asking {where} for up to {n} ideas.")
+    prop = propose.propose_ideas(backend, hist, n)
+    print(f"Session {prop.session_id}: {len(prop.ideas)} idea{'s' if len(prop.ideas) != 1 else ''} proposed.")
+    if prop.dropped:
+        print(f"The model returned {prop.dropped} more than asked; those were dropped unread.")
+    if prop.unknown_refs:
+        print(f"It cited rules that aren't in the log: {', '.join(prop.unknown_refs)}")
+    for i, it in enumerate(prop.ideas, 1):
+        print(f"  {i}. {it.idea}\n     why: {it.why}")
+
+    def translate(text: str) -> Any:
+        return agent.translate(text, client=client, backend=backend)
+
+    session = propose.lock_proposals(
+        prop, log, st.alpha, st.prior_trials, translate, _ask, rules_dir, allow_near=allow_near, auto_yes=yes
+    )
+    print()
+    for i, o in enumerate(session.outcomes, 1):
+        print(f"Idea {i}: {o.status}" + (f" (matches {o.similar_to[:12]})" if o.similar_to else ""))
+        if o.status == "not expressible":
+            for d in o.differences:
+                print(f"  - {d}")
+        if o.status != "locked" or o.rule_path is None or o.rule_hash is None:
+            continue
+        payload = discover(o.rule_path, cfg).entry["payload"]
+        s = payload["summary"]
+        ok, why = discovery_verdict(open_log(cfg), o.rule_hash, cfg)
+        print(f"  discover: n={s['n']} mean {s['mean']:+.4f} {payload['metric']} t {s['t']:+.2f}")
+        print(f"  Verdict (decided by code): {'PASS' if ok else 'FAIL'}: {why}")
+        if ok:
+            print(f"  Confirmation is yours to run, once: python -m edge_or_noise confirm {o.rule_path}")
+    print(f"\n{session.summary()}")
+    return 0
+
+
 def main(argv: list[str] | None = None, client: Any = None) -> int:
     p = argparse.ArgumentParser(prog="edge_or_noise")
-    p.add_argument("command", choices=["lock", "discover", "confirm", "report", "verify", "idea"])
+    p.add_argument("command", choices=["lock", "discover", "confirm", "report", "verify", "idea", "propose"])
     p.add_argument("rule", nargs="?", metavar="RULE_OR_IDEA", help="a rule file, or the idea text for `idea`")
     p.add_argument("--config", default="edge.toml")
-    p.add_argument("--yes", action="store_true", help="idea: lock and run without asking")
+    p.add_argument("--yes", action="store_true", help="idea, propose: lock and run without asking")
+    p.add_argument("--n", type=int, default=3, help="propose: how many ideas to ask for (1 to 5)")
+    p.add_argument(
+        "--allow-near", action="store_true", help="propose: let near-duplicates of locked rules through (as trials)"
+    )
     p.add_argument("--rules-dir", default="rules/agent", help="idea: where to write the rule file")
     no_api = p.add_mutually_exclusive_group()
     no_api.add_argument(
@@ -128,6 +186,15 @@ def main(argv: list[str] | None = None, client: Any = None) -> int:
         p.error(f"{a.command} needs a rule file")
     if a.command == "idea" and not (a.rule and a.rule.strip()):
         p.error("idea needs the idea text, in quotes")
+    if a.command == "propose":
+        from .propose import MAX_N
+
+        if a.rule is not None:
+            p.error("propose takes no idea text: the model suggests the ideas")
+        if a.manual or a.reply:
+            p.error("propose needs a model: use --local, or the API")
+        if not 1 <= a.n <= MAX_N:
+            p.error(f"--n must be between 1 and {MAX_N} (more ideas only means more trials for the same evidence)")
     for stream in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -136,6 +203,8 @@ def main(argv: list[str] | None = None, client: Any = None) -> int:
         log = TrialLog(cfg.trial_log)
         if a.command == "idea":
             return _idea(a.rule, cfg, a.rules_dir, a.yes, client, a.manual, a.reply, a.local)
+        if a.command == "propose":
+            return _propose(cfg, a.n, a.rules_dir, a.yes, client, a.local, a.allow_near)
         if a.command == "lock":
             rule, h = load_rule(a.rule)
             log = open_log(cfg)

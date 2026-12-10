@@ -550,3 +550,60 @@ def test_comment_sends_the_facts_and_the_unit_rule():
     body = json.loads(req["messages"][0]["content"])
     assert body["facts"] == agent.comment_facts(body["discovery"])
     assert "parquet" not in json.dumps(body)  # the data file stays out, facts included
+
+
+# ------------------------------------------------------------------ propose command (v0.3)
+def _proposals(*ideas):
+    return json.dumps({"ideas": [{"idea": t, "why": f"why: {t}", "draws_on": []} for t in ideas]})
+
+
+def test_propose_command_full_flow(tmp_path, capsys, monkeypatch):
+    cfg_path, rule = _project(tmp_path)
+    fake = FakeOllama(
+        _proposals(H3_IDEA, "Buy when RSI is below 30."),
+        _local_text(rule),
+        _local_text(None, expressible=False, differences=["no indicators in the language"]),
+    )
+    monkeypatch.setattr(agent, "_http", fake)
+    argv = ["propose", "--n", "2", "--local", "--yes", "--config", str(cfg_path), "--rules-dir", str(tmp_path / "r")]
+    assert main(argv, client=None) == 0
+    out = capsys.readouterr().out
+    assert "0 trials so far" in out and "2 ideas proposed" in out
+    assert "Idea 1: locked" in out and "Verdict (decided by code): FAIL" in out
+    assert "Idea 2: not expressible" in out and "no indicators in the language" in out
+    assert "locked 1 new trial: 0 -> 1" in out
+    (lock,) = _lock_entries(tmp_path)
+    prov = lock["payload"]["provenance"]
+    assert prov["source"] == "local" and prov["propose"]["source"] == "propose"
+    assert prov["propose"]["approved"] == "--yes"
+    chats = fake.chats()
+    assert chats[0]["format"]["properties"]["ideas"]["maxItems"] == 2
+    assert chats[1]["messages"][1:] == [{"role": "user", "content": f"Idea:\n{H3_IDEA}"}]  # idea text only
+    kinds = [e["kind"] for e in TrialLog(tmp_path / "trials.jsonl").entries()]
+    assert "confirmation" not in kinds  # propose never confirms
+
+
+def test_propose_command_asks_before_each_lock(tmp_path, capsys, monkeypatch):
+    cfg_path, rule = _project(tmp_path)
+    monkeypatch.setattr(agent, "_http", FakeOllama(_proposals(H3_IDEA), _local_text(rule)))
+    monkeypatch.setattr("builtins.input", lambda _: "n")
+    argv = ["propose", "--n", "1", "--local", "--config", str(cfg_path), "--rules-dir", str(tmp_path / "r")]
+    assert main(argv, client=None) == 0
+    out = capsys.readouterr().out
+    assert "Bar now t" in out and "Idea 1: declined" in out and "locked 0 new trials" in out
+    assert _lock_entries(tmp_path) == []
+
+
+@pytest.mark.parametrize("extra", [["--n", "6"], ["--n", "0"], ["some idea text"], ["--manual"], ["--reply", "r.json"]])
+def test_propose_command_rejects_bad_arguments(tmp_path, extra):
+    cfg_path, _ = _project(tmp_path)
+    with pytest.raises(SystemExit) as e:
+        main(["propose", *extra, "--config", str(cfg_path)])
+    assert e.value.code == 2
+
+
+def test_propose_command_reports_agent_errors(tmp_path, capsys, monkeypatch):
+    cfg_path, _ = _project(tmp_path)
+    monkeypatch.setattr(agent, "_http", FakeOllama("not json"))
+    assert main(["propose", "--local", "--config", str(cfg_path)], client=None) == 2
+    assert "agent error" in capsys.readouterr().err
