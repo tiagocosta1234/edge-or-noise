@@ -192,3 +192,158 @@ def test_propose_prompt_has_the_rule_language_and_no_data():
 
     assert RULE_FORMAT_DOC in SYSTEM_PROPOSE
     assert "plain English" in SYSTEM_PROPOSE
+
+
+# ------------------------------------------------------------------ from ideas to locks
+from edge_or_noise.agent import Translation  # noqa: E402
+from edge_or_noise.propose import Idea, Proposal, lock_proposals, near_duplicate_of  # noqa: E402
+
+
+def _orb() -> dict[str, Any]:
+    return normalize(
+        {
+            "signal": {
+                "type": "opening_range_breakout",
+                "range_start": "09:30",
+                "range_end": "09:45",
+                "entry_until": "11:00",
+            },
+            "exit": {"time": "15:59", "stop": {"type": "anchor"}},
+        }
+    )
+
+
+def _tr(idea: str, rule: dict[str, Any] | None, diffs: list[str] | None = None) -> Translation:
+    h = rule_hash(rule) if rule is not None else None
+    return Translation(idea, rule is not None, diffs or [], rule, h, 1, [""], ["fake-model"], "local", "sha256:abc")
+
+
+def _proposal(*ideas: str) -> Proposal:
+    return Proposal(
+        ideas=[Idea(t, f"why {t}", []) for t in ideas],
+        asked=len(ideas),
+        dropped=0,
+        source="local",
+        model="fake-model",
+        model_digest="sha256:abc",
+        prompt_sha256=propose_prompt_sha256(),
+        session_id="s1",
+        trials_before=0,
+        bar_t_before=0.0,
+    )
+
+
+class Translator:
+    """Maps idea text to a scripted rule, and records every text it was given."""
+
+    def __init__(self, rules: dict[str, dict[str, Any] | None]) -> None:
+        self.rules = rules
+        self.seen: list[str] = []
+
+    def __call__(self, idea: str) -> Translation:
+        self.seen.append(idea)
+        return _tr(idea, self.rules[idea])
+
+
+def _run(tmp_path, log, rules, answers=None, **kw):
+    shown: list[str] = []
+    answers = list(answers) if answers is not None else []
+
+    def approve(text: str) -> bool:
+        shown.append(text)
+        return answers.pop(0) if answers else True
+
+    tr = Translator(rules)
+    s = lock_proposals(_proposal(*rules), log, 0.05, 0, tr, approve, tmp_path / "rules", **kw)
+    return s, shown, tr
+
+
+def test_translator_gets_the_idea_text_only(tmp_path):
+    # The translation eval was scored on idea-only input: the model's reason must not reach the translator.
+    log = TrialLog(tmp_path / "t.jsonl")
+    _, _, tr = _run(tmp_path, log, {"breakout of the first 15 minutes": _orb()})
+    assert tr.seen == ["breakout of the first 15 minutes"]
+
+
+def test_lock_shows_the_bar_before_and_counts_a_trial(tmp_path):
+    # Rules 1 and 2: the bar is shown before the person approves, and a lock is a trial.
+    log = TrialLog(tmp_path / "t.jsonl")
+    log.lock(_rule("09:30"), rule_hash(_rule("09:30")))
+    s, shown, _ = _run(tmp_path, log, {"orb": _orb()})
+    bar_1, bar_2 = TrialLog(tmp_path / "x").bar(0.05, 1), TrialLog(tmp_path / "x").bar(0.05, 2)
+    assert len(shown) == 1
+    assert f"Bar now t {bar_1:.2f}, after this lock t {bar_2:.2f}" in shown[0]
+    assert "Trials 1 -> 2" in shown[0]
+    assert (s.trials_before, s.trials_after) == (1, 2)
+    assert s.bar_after > s.bar_before
+    assert "locked 1 new trial: 1 -> 2" in s.summary()
+    assert [o.status for o in s.outcomes] == ["locked"]
+
+
+def test_a_declined_idea_is_not_a_trial(tmp_path):
+    log = TrialLog(tmp_path / "t.jsonl")
+    s, shown, _ = _run(tmp_path, log, {"orb": _orb()}, answers=[False])
+    assert [o.status for o in s.outcomes] == ["declined"] and len(shown) == 1
+    assert log.n_trials() == 0 and s.trials_after == s.trials_before
+    assert s.outcomes[0].rule_path is not None and s.outcomes[0].rule_path.exists()  # kept to edit by hand
+
+
+def test_lock_keeps_both_provenances(tmp_path):
+    # Rule 6: the translator's record and the propose record, side by side.
+    log = TrialLog(tmp_path / "t.jsonl")
+    _run(tmp_path, log, {"orb": _orb()})
+    prov = log.of_kind("lock")[0]["payload"]["provenance"]
+    assert prov["source"] == "local" and prov["model_digest"] == "sha256:abc" and prov["idea"] == "orb"
+    p = prov["propose"]
+    assert p["source"] == "propose" and p["session_id"] == "s1" and p["approved"] == "asked"
+    assert p["prompt_sha256"] == propose_prompt_sha256() and p["why"] == "why orb"
+
+
+def test_yes_flag_is_recorded(tmp_path):
+    log = TrialLog(tmp_path / "t.jsonl")
+    s, shown, _ = _run(tmp_path, log, {"orb": _orb()}, answers=[False], auto_yes=True)
+    assert shown == [] and s.outcomes[0].status == "locked"
+    assert log.of_kind("lock")[0]["payload"]["provenance"]["propose"]["approved"] == "--yes"
+
+
+def test_not_expressible_is_never_locked(tmp_path):
+    log = TrialLog(tmp_path / "t.jsonl")
+    s, shown, _ = _run(tmp_path, log, {"buy when RSI is low": None})
+    assert [o.status for o in s.outcomes] == ["not expressible"] and shown == [] and log.n_trials() == 0
+
+
+def test_exact_duplicate_is_skipped(tmp_path):
+    log = TrialLog(tmp_path / "t.jsonl")
+    log.lock(_orb(), rule_hash(_orb()))
+    s, shown, _ = _run(tmp_path, log, {"orb again": _orb()})
+    assert [o.status for o in s.outcomes] == ["duplicate"] and shown == [] and log.n_trials() == 1
+
+
+def test_near_duplicate_is_blocked(tmp_path):
+    # Rule 4: same mechanism, only a time moved. The classic overfitting move.
+    log = TrialLog(tmp_path / "t.jsonl")
+    ha = rule_hash(_rule("09:30"))
+    log.lock(_rule("09:30"), ha)
+    s, shown, _ = _run(tmp_path, log, {"fade the gap a bit later": _rule("09:40")})
+    assert [o.status for o in s.outcomes] == ["near duplicate"] and shown == []
+    assert s.outcomes[0].similar_to == ha and log.n_trials() == 1
+
+
+def test_near_duplicate_with_allow_near_is_shown_and_counts(tmp_path):
+    log = TrialLog(tmp_path / "t.jsonl")
+    ha = rule_hash(_rule("09:30"))
+    log.lock(_rule("09:30"), ha)
+    s, shown, _ = _run(tmp_path, log, {"later": _rule("09:40")}, allow_near=True)
+    assert "Near-duplicate of locked rule " + ha[:12] in shown[0]
+    assert s.outcomes[0].status == "locked" and log.n_trials() == 2
+    assert log.of_kind("lock")[-1]["payload"]["provenance"]["propose"]["near_duplicate_of"] == ha
+
+
+def test_near_duplicate_detection(tmp_path):
+    log = TrialLog(tmp_path / "t.jsonl")
+    log.lock(_rule("09:30"), rule_hash(_rule("09:30")))
+    assert near_duplicate_of(_rule("09:45"), log) == rule_hash(_rule("09:30"))
+    assert near_duplicate_of(_orb(), log) is None  # a different signal type is a different mechanism
+    r = _rule("09:30")
+    not_fade = normalize({"signal": {**r["signal"], "fade": False}, "exit": r["exit"]})
+    assert near_duplicate_of(not_fade, log) is None  # direction flipped: a different idea, not a tweak

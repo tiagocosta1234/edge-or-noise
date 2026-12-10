@@ -10,11 +10,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
-from .agent import RULE_FORMAT_DOC, AgentError, Backend, OllamaBackend, _strip_fence
+from .agent import RULE_FORMAT_DOC, AgentError, Backend, OllamaBackend, _strip_fence, to_toml, write_rule
+from .rules import load_rule
 from .stats import passes
 from .trials import TrialLog
 
@@ -181,3 +185,120 @@ def propose_ideas(backend: Backend, hist: dict[str, Any], n: int, session_id: st
         bar_t_before=float(hist["bar_t"]),
         unknown_refs=sorted(set(unknown)),
     )
+
+
+# ------------------------------------------------------------------ from ideas to locks
+_HHMM = re.compile(r"^\d\d:\d\d$")
+
+
+def _shape(x: Any) -> Any:
+    """The rule with every number and time blanked out: what's left is its mechanism."""
+    if isinstance(x, dict):
+        return {k: _shape(v) for k, v in x.items()}
+    if isinstance(x, bool):
+        return x
+    if isinstance(x, int | float) or (isinstance(x, str) and _HHMM.match(x)):
+        return "#"
+    return x
+
+
+def near_duplicate_of(rule: dict[str, Any], log: TrialLog) -> str | None:
+    """Rule 4: the hash of a locked rule that differs from ``rule`` only in numbers and times, if any.
+
+    ``meta`` (name, hypothesis) is ignored: renaming a rule doesn't make it a new idea. An exact
+    duplicate is not reported here; it has the same hash and is caught first.
+    """
+    mine = _shape({"signal": rule["signal"], "exit": rule["exit"]})
+    for lock in log.of_kind("lock"):
+        other = lock["payload"]["rule"]
+        if _shape({"signal": other["signal"], "exit": other["exit"]}) == mine:
+            return str(lock["rule_hash"])
+    return None
+
+
+@dataclass
+class Outcome:
+    """What happened to one proposed idea. Only ``locked`` ones count as trials."""
+
+    idea: Idea
+    status: str  # "not expressible", "duplicate", "near duplicate", "declined" or "locked"
+    differences: list[str] = field(default_factory=list)
+    rule_hash: str | None = None
+    rule_path: Path | None = None
+    similar_to: str | None = None  # the locked rule a duplicate or near-duplicate matches
+
+
+@dataclass
+class Session:
+    outcomes: list[Outcome]
+    trials_before: int
+    trials_after: int
+    bar_before: float
+    bar_after: float
+
+    def summary(self) -> str:
+        """Rule 2, after the session: how many trials it added and how far the bar moved."""
+        added = self.trials_after - self.trials_before
+        return (
+            f"This session locked {added} new trial{'s' if added != 1 else ''}: "
+            f"{self.trials_before} -> {self.trials_after}, bar t {self.bar_before:.2f} -> {self.bar_after:.2f}."
+        )
+
+
+Translate = Callable[[str], Any]  # idea text -> agent.Translation
+Approve = Callable[[str], bool]  # the text shown before a lock -> lock it?
+
+
+def lock_proposals(
+    proposal: Proposal,
+    log: TrialLog,
+    alpha: float,
+    prior_trials: int,
+    translate: Translate,
+    approve: Approve,
+    rules_dir: str | Path,
+    allow_near: bool = False,
+    auto_yes: bool = False,
+) -> Session:
+    """Each idea -> translator -> checks -> the bar -> a person approves -> lock. Never runs any data.
+
+    The translator gets the idea text only, never the model's reason or the past results: the
+    translation eval was scored on idea-only input, and that's the only input it is trusted with.
+    """
+    trials_before = log.n_trials() + prior_trials
+    bar_before = log.bar(alpha, prior_trials)
+    outcomes: list[Outcome] = []
+    for i, idea in enumerate(proposal.ideas):
+        tr = translate(idea.idea)
+        if not tr.expressible or tr.rule is None or tr.rule_hash is None:
+            outcomes.append(Outcome(idea, "not expressible", tr.differences))
+            continue
+        if log.is_locked(tr.rule_hash):
+            outcomes.append(Outcome(idea, "duplicate", tr.differences, tr.rule_hash, similar_to=tr.rule_hash))
+            continue
+        near = near_duplicate_of(tr.rule, log)
+        if near is not None and not allow_near:
+            outcomes.append(Outcome(idea, "near duplicate", tr.differences, tr.rule_hash, similar_to=near))
+            continue
+        path = write_rule(tr.rule, rules_dir, idea=idea.idea)
+        if load_rule(path)[1] != tr.rule_hash:  # discovery reads the file, so it must be the rule we lock
+            raise AgentError(f"the written rule file {path} doesn't load back to the same rule")
+        now, after = log.bar(alpha, prior_trials), log.bar(alpha, prior_trials + 1)
+        lines = [f"Idea {i + 1}: {idea.idea}", f"Why (the model's words): {idea.why}", "", to_toml(tr.rule)]
+        if tr.differences:
+            lines.append("Where the rule differs from the idea, or fills in something it left open:")
+            lines += [f"  - {d}" for d in tr.differences]
+        if near is not None:
+            lines.append(f"Near-duplicate of locked rule {near[:12]} (only numbers or times differ).")
+        n = log.n_trials() + prior_trials
+        lines.append(f"Trials {n} -> {n + 1}. Bar now t {now:.2f}, after this lock t {after:.2f}, for every rule.")
+        if not (auto_yes or approve("\n".join(lines))):
+            outcomes.append(Outcome(idea, "declined", tr.differences, tr.rule_hash, path))
+            continue
+        prov = tr.provenance()  # the translator's own record stays as it is
+        prov["propose"] = {**proposal.provenance(i), "approved": "--yes" if auto_yes else "asked"}
+        if near is not None:
+            prov["propose"]["near_duplicate_of"] = near
+        log.lock(tr.rule, tr.rule_hash, provenance=prov)
+        outcomes.append(Outcome(idea, "locked", tr.differences, tr.rule_hash, path, near))
+    return Session(outcomes, trials_before, log.n_trials() + prior_trials, bar_before, log.bar(alpha, prior_trials))
