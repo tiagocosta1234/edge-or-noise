@@ -11,9 +11,10 @@ All notable changes to this project are listed here. The format follows
   one goes the `idea` way: translate, show the rule and the bar now and after, lock if you approve,
   discover. Never confirm. The model sees discovery summaries only, never confirmation results or prices.
   The translator gets the idea text only. Exact duplicates are skipped; near-duplicates (only numbers or
-  times differ from a locked rule) aren't locked unless `--allow-near`, and then count as trials. Every
-  lock records the session, the propose prompt's hash and the model's reason next to the translator's
-  provenance. Rules and reasons: `docs/v0.3-propose.md`.
+  times differ from a locked rule) aren't locked unless `--allow-near`, and then count as trials. A rule
+  this config can't run is never locked. The rule and the bar are printed before each lock, also with
+  `--yes`. Every lock records the session, the propose prompt's hash and the model's reason next to the
+  translator's provenance. Rules and reasons: `docs/v0.3-propose.md`.
 - A translation eval: `python -m edge_or_noise.evaluate` scores a local model against 16 ideas with
   known answers in `evals/translation/cases.toml`, split into dev and held-out before any run. It
   reports correct, wrong rule, false refusal, false acceptance and error separately. Every run records

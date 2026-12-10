@@ -20,7 +20,7 @@ from typing import Any
 from .config import ConfigError, load_config
 from .report import build_report
 from .rules import RuleError, load_rule
-from .runner import Refused, confirm, discover, discovery_verdict, open_log
+from .runner import Refused, check_rolls, confirm, discover, discovery_verdict, open_log
 from .trials import LogError, TrialLog
 
 NEEDS_RULE = ("lock", "discover", "confirm")
@@ -112,6 +112,12 @@ def _ask(text: str) -> bool:
     return input("Lock it? [y/N] ").strip().lower() in ("y", "yes")
 
 
+def _show(text: str) -> bool:
+    """--yes: the rule and the bar are still printed before each lock, just not asked about."""
+    print(f"\n{text}\nLocking (--yes).")
+    return True
+
+
 def _propose(cfg: Any, n: int, rules_dir: str, yes: bool, client: Any, local: str | None, allow_near: bool) -> int:
     """The model suggests up to n ideas from what has been tried -> each goes the `idea` way. Never confirms.
 
@@ -125,7 +131,8 @@ def _propose(cfg: Any, n: int, rules_dir: str, yes: bool, client: Any, local: st
     backend: agent.Backend = agent.OllamaBackend(local) if local else agent.AnthropicBackend(client)
     hist = propose.history(log, st.alpha, st.prior_trials, st.baseline_margin)
     where = f"{local} on this machine (Ollama)" if local else "the API"
-    print(f"{hist['trials']} trials so far, bar t {hist['bar_t']:.2f}. Asking {where} for up to {n} ideas.")
+    ideas = "idea" if n == 1 else "ideas"
+    print(f"{hist['trials']} trials so far, bar t {hist['bar_t']:.2f}. Asking {where} for up to {n} {ideas}.")
     prop = propose.propose_ideas(backend, hist, n)
     print(f"Session {prop.session_id}: {len(prop.ideas)} idea{'s' if len(prop.ideas) != 1 else ''} proposed.")
     if prop.dropped:
@@ -138,18 +145,38 @@ def _propose(cfg: Any, n: int, rules_dir: str, yes: bool, client: Any, local: st
     def translate(text: str) -> Any:
         return agent.translate(text, client=client, backend=backend)
 
+    def cant_run(rule: dict[str, Any]) -> str | None:
+        try:
+            check_rolls(rule, cfg)
+        except Refused as e:
+            return str(e)
+        return None
+
     session = propose.lock_proposals(
-        prop, log, st.alpha, st.prior_trials, translate, _ask, rules_dir, allow_near=allow_near, auto_yes=yes
+        prop,
+        log,
+        st.alpha,
+        st.prior_trials,
+        translate,
+        _show if yes else _ask,
+        rules_dir,
+        allow_near=allow_near,
+        auto_yes=yes,
+        cant_run=cant_run,
     )
     print()
     for i, o in enumerate(session.outcomes, 1):
         print(f"Idea {i}: {o.status}" + (f" (matches {o.similar_to[:12]})" if o.similar_to else ""))
-        if o.status == "not expressible":
+        if o.status in ("not expressible", "can't run"):
             for d in o.differences:
                 print(f"  - {d}")
         if o.status != "locked" or o.rule_path is None or o.rule_hash is None:
             continue
-        payload = discover(o.rule_path, cfg).entry["payload"]
+        try:
+            payload = discover(o.rule_path, cfg).entry["payload"]
+        except Refused as e:  # it stays locked, so it counts; run it by hand once the cause is fixed
+            print(f"  discover REFUSED: {e}\n  Run it later: python -m edge_or_noise discover {o.rule_path}")
+            continue
         s = payload["summary"]
         ok, why = discovery_verdict(open_log(cfg), o.rule_hash, cfg)
         print(f"  discover: n={s['n']} mean {s['mean']:+.4f} {payload['metric']} t {s['t']:+.2f}")

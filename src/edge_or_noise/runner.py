@@ -120,7 +120,7 @@ def _run(
     return trades, payload
 
 
-def _check_rolls(rule: dict[str, Any], cfg: Config) -> None:
+def check_rolls(rule: dict[str, Any], cfg: Config) -> None:
     if rule["signal"]["type"] in CROSS_SESSION_TYPES and cfg.market.roll_calendar == "":
         raise Refused(
             f"{rule['signal']['type']} compares prices across sessions, so a contract roll in the data would look "
@@ -130,7 +130,7 @@ def _check_rolls(rule: dict[str, Any], cfg: Config) -> None:
 
 def discover(rule_path: str | Path, cfg: Config) -> RunResult:
     rule, h = load_rule(rule_path)
-    _check_rolls(rule, cfg)
+    check_rolls(rule, cfg)
     log = open_log(cfg)
     if not log.is_locked(h):
         raise Refused(f"rule {h[:12]} is not locked. Lock it first (python -m edge_or_noise lock {rule_path})")
@@ -155,7 +155,7 @@ def discovery_verdict(log: TrialLog, h: str, cfg: Config) -> tuple[bool, str]:
 
 def confirm(rule_path: str | Path, cfg: Config) -> RunResult:
     rule, h = load_rule(rule_path)
-    _check_rolls(rule, cfg)
+    check_rolls(rule, cfg)
     log = open_log(cfg)
     if not log.is_locked(h):
         raise Refused(f"rule {h[:12]} is not locked")

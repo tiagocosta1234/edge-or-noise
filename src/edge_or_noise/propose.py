@@ -221,7 +221,7 @@ class Outcome:
     """What happened to one proposed idea. Only ``locked`` ones count as trials."""
 
     idea: Idea
-    status: str  # "not expressible", "duplicate", "near duplicate", "declined" or "locked"
+    status: str  # "not expressible", "duplicate", "near duplicate", "can't run", "declined" or "locked"
     differences: list[str] = field(default_factory=list)
     rule_hash: str | None = None
     rule_path: Path | None = None
@@ -259,11 +259,16 @@ def lock_proposals(
     rules_dir: str | Path,
     allow_near: bool = False,
     auto_yes: bool = False,
+    cant_run: Callable[[dict[str, Any]], str | None] | None = None,
 ) -> Session:
     """Each idea -> translator -> checks -> the bar -> a person approves -> lock. Never runs any data.
 
     The translator gets the idea text only, never the model's reason or the past results: the
     translation eval was scored on idea-only input, and that's the only input it is trusted with.
+
+    ``approve`` is always called with the rule and the bar (rule 2), also with ``auto_yes``; then its
+    answer is ignored and the lock records "--yes". ``cant_run`` returns why a rule can't run on this
+    config (or None); such a rule is never locked, so it never becomes a trial that can't be tested.
     """
     trials_before = log.n_trials() + prior_trials
     bar_before = log.bar(alpha, prior_trials)
@@ -280,6 +285,10 @@ def lock_proposals(
         if near is not None and not allow_near:
             outcomes.append(Outcome(idea, "near duplicate", tr.differences, tr.rule_hash, similar_to=near))
             continue
+        why_not = cant_run(tr.rule) if cant_run is not None else None
+        if why_not is not None:
+            outcomes.append(Outcome(idea, "can't run", [why_not], tr.rule_hash))
+            continue
         path = write_rule(tr.rule, rules_dir, idea=idea.idea)
         if load_rule(path)[1] != tr.rule_hash:  # discovery reads the file, so it must be the rule we lock
             raise AgentError(f"the written rule file {path} doesn't load back to the same rule")
@@ -292,7 +301,8 @@ def lock_proposals(
             lines.append(f"Near-duplicate of locked rule {near[:12]} (only numbers or times differ).")
         n = log.n_trials() + prior_trials
         lines.append(f"Trials {n} -> {n + 1}. Bar now t {now:.2f}, after this lock t {after:.2f}, for every rule.")
-        if not (auto_yes or approve("\n".join(lines))):
+        answer = approve("\n".join(lines))
+        if not (auto_yes or answer):
             outcomes.append(Outcome(idea, "declined", tr.differences, tr.rule_hash, path))
             continue
         prov = tr.provenance()  # the translator's own record stays as it is

@@ -569,6 +569,7 @@ def test_propose_command_full_flow(tmp_path, capsys, monkeypatch):
     assert main(argv, client=None) == 0
     out = capsys.readouterr().out
     assert "0 trials so far" in out and "2 ideas proposed" in out
+    assert "Bar now t" in out and "Locking (--yes)." in out  # the bar is shown even with --yes
     assert "Idea 1: locked" in out and "Verdict (decided by code): FAIL" in out
     assert "Idea 2: not expressible" in out and "no indicators in the language" in out
     assert "locked 1 new trial: 0 -> 1" in out
@@ -607,3 +608,27 @@ def test_propose_command_reports_agent_errors(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(agent, "_http", FakeOllama("not json"))
     assert main(["propose", "--local", "--config", str(cfg_path)], client=None) == 2
     assert "agent error" in capsys.readouterr().err
+
+
+def test_propose_command_never_locks_a_rule_this_config_cant_run(tmp_path, capsys, monkeypatch):
+    # The test project has no market.roll_calendar, so a prior-close signal is refused before the lock.
+    cfg_path, _ = _project(tmp_path)
+    gap = normalize(
+        {
+            "meta": {"name": "fade-gap", "hypothesis": "gaps fill"},
+            "signal": {
+                "type": "direction_vs_prior_close",
+                "signal_time": "09:30",
+                "entry_time": "09:30",
+                "fade": True,
+                "min_move_pct": 0.3,
+            },
+            "exit": {"time": "15:59"},
+        }
+    )
+    monkeypatch.setattr(agent, "_http", FakeOllama(_proposals("Fade gaps over 0.3%."), _local_text(gap)))
+    argv = ["propose", "--n", "1", "--local", "--yes", "--config", str(cfg_path), "--rules-dir", str(tmp_path / "r")]
+    assert main(argv, client=None) == 0
+    out = capsys.readouterr().out
+    assert "Idea 1: can't run" in out and "roll_calendar" in out and "locked 0 new trials" in out
+    assert _lock_entries(tmp_path) == []

@@ -302,7 +302,8 @@ def test_lock_keeps_both_provenances(tmp_path):
 def test_yes_flag_is_recorded(tmp_path):
     log = TrialLog(tmp_path / "t.jsonl")
     s, shown, _ = _run(tmp_path, log, {"orb": _orb()}, answers=[False], auto_yes=True)
-    assert shown == [] and s.outcomes[0].status == "locked"
+    assert len(shown) == 1 and "Bar now t" in shown[0]  # rule 2 holds with --yes too
+    assert s.outcomes[0].status == "locked"
     assert log.of_kind("lock")[0]["payload"]["provenance"]["propose"]["approved"] == "--yes"
 
 
@@ -347,3 +348,23 @@ def test_near_duplicate_detection(tmp_path):
     r = _rule("09:30")
     not_fade = normalize({"signal": {**r["signal"], "fade": False}, "exit": r["exit"]})
     assert near_duplicate_of(not_fade, log) is None  # direction flipped: a different idea, not a tweak
+
+
+def test_a_rule_that_cant_run_is_never_locked(tmp_path):
+    # A lock is a trial; a rule this config can't test must not become one.
+    log = TrialLog(tmp_path / "t.jsonl")
+    shown: list[str] = []
+    s = lock_proposals(
+        _proposal("fade the gap"),
+        log,
+        0.05,
+        0,
+        Translator({"fade the gap": _rule("09:30")}),
+        lambda t: shown.append(t) or True,
+        tmp_path / "rules",
+        cant_run=lambda rule: "needs market.roll_calendar",
+    )
+    assert [o.status for o in s.outcomes] == ["can't run"] and s.outcomes[0].differences == [
+        "needs market.roll_calendar"
+    ]
+    assert shown == [] and log.n_trials() == 0
