@@ -1,0 +1,20 @@
+# Rule file written by the edge-or-noise agent. Once locked, any change is a new trial.
+# Idea: Fade the move from the 10:00 open relative to yesterday's close: if above, sell at 15:30; if below, buy at 15:30. Exit at 15:59.
+
+[meta]
+name = "fade-10am-open-vs-prior-close"
+hypothesis = "The market often reverses from the initial move at the 10:00 open relative to the prior close, leading to a profitable fade trade by 15:30."
+author = "agent"
+
+[signal]
+direction = "both"
+type = "direction_vs_prior_close"
+entry_time = "15:30"
+fade = true
+min_move_pct = 0.0
+signal_time = "10:00"
+
+[exit]
+time = "15:59"
+stop = { type = "none" }
+target = { type = "none" }

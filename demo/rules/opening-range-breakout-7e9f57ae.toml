@@ -1,0 +1,19 @@
+# Rule file written by the edge-or-noise agent. Once locked, any change is a new trial.
+# Idea: Break out of the opening range (09:30-10:00) and enter at the next bar's open (by 10:30), holding until 15:59.
+
+[meta]
+name = "opening-range-breakout"
+hypothesis = "Breaking out of the first hour's range and holding until the close may capture momentum."
+author = "agent"
+
+[signal]
+direction = "both"
+type = "opening_range_breakout"
+entry_until = "10:30"
+range_end = "10:00"
+range_start = "09:30"
+
+[exit]
+time = "15:59"
+stop = { type = "none" }
+target = { type = "none" }

@@ -1,8 +1,9 @@
 """The committed six-idea demo record (demo/) stays consistent: no market data needed.
 
-The demo was run once, on 6 Dec 2026 (see demo/RESULTS.md). These tests check that what's committed
-hangs together: the trial log's chain is intact and pinned to the demo's config, every lock matches a
-committed rule file, and every lock was translated by the pre-registered local model.
+The demo was run once, on 6 Dec 2026, and one propose session followed on 10 Dec 2026 (see
+demo/RESULTS.md). These tests check that what's committed hangs together: the trial log's chain is
+intact and pinned to the demo's config, every lock matches a committed rule file, and every lock was
+translated by the pre-registered local model.
 """
 
 import json
@@ -35,10 +36,19 @@ def test_log_is_pinned_to_the_demo_config(entries):
 
 
 def test_three_locks_each_followed_by_its_discovery_run(entries):
-    kinds = [e["kind"] for e in entries[1:]]
-    assert kinds == ["lock", "discovery"] * 3
-    for lock, run in zip(entries[1::2], entries[2::2], strict=True):
+    six_idea = entries[1:7]
+    assert [e["kind"] for e in six_idea] == ["lock", "discovery"] * 3
+    for lock, run in zip(six_idea[0::2], six_idea[1::2], strict=True):
         assert run["rule_hash"] == lock["rule_hash"]
+
+
+def test_one_propose_session_locked_then_ran_its_two_ideas(entries):
+    session = entries[7:]
+    assert [e["kind"] for e in session] == ["lock", "lock", "discovery", "discovery"]
+    assert [e["rule_hash"] for e in session[2:]] == [e["rule_hash"] for e in session[:2]]
+    for lock in session[:2]:
+        p = lock["payload"]["provenance"]["propose"]
+        assert (p["source"], p["session_id"], p["approved"]) == ("propose", "55590b98a4f0", "--yes")
 
 
 def test_every_lock_matches_a_committed_rule_file(entries):

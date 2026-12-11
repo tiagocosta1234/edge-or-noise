@@ -88,3 +88,34 @@ It doesn't show:
   reproduction, not evidence (see the README).
 - That a 30B local model translates reliably. It wrongly refused one of the four ideas it could have
   expressed, and its commentary misreads units.
+
+## v1.0: one `propose` session (10 Dec 2026)
+
+Planned in [`docs/v0.3-propose.md`](../docs/v0.3-propose.md) before any code: one `propose --n 3` session
+with the local model on this trial log, lock what the translator can express, run discovery, publish
+every result, and no second session if the first looks bad. **One change to that plan:** it was set for
+17 Dec and ran on 10 Dec at 23:45, because the v1.0 release moved to that night. Nothing else changed.
+
+Command, run once: `python -m edge_or_noise propose --n 3 --local --yes --config demo/edge.toml --rules-dir demo/rules`
+(`qwen3:30b-a3b`, digest `ad815644918f…cb37226`). The full output is in
+[`runs/propose-session-1.txt`](runs/propose-session-1.txt).
+
+The model saw the three rules locked earlier in this log, each with its discovery numbers and verdict,
+and nothing else. It returned **two ideas, not three**, which the prompt allows.
+
+| | Idea, as the model wrote it | Rule | Discovery (2019-10 → 2023-12) | Verdict |
+|---|---|---|---|---|
+| 1 | Break out of the opening range (09:30–10:00) and enter at the next bar's open (by 10:30), holding until 15:59. | `opening_range_breakout`, range 09:30–10:00, entries until 10:30, no stop, exit 15:59 | n = 799, mean +4.00 bp, t +1.02 | **FAIL** (bar 4.23) |
+| 2 | Fade the move from the 10:00 open relative to yesterday's close: if above, sell at 15:30; if below, buy at 15:30. Exit at 15:59. | `direction_vs_prior_close`, signal 10:00, fade, entry 15:30, no stop, exit 15:59 | n = 959, mean +0.30 bp, t +0.24 | **FAIL** (bar 4.23) |
+
+- Both translations match the ideas as written, and the translator listed no differences. Neither
+  idea was flagged as a near-duplicate of a locked rule.
+- The session added **2 trials: 2,153 → 2,155**. The bar rounds to t 4.23 before and after. With
+  2,150 trials counted before this log started, two more barely move it, which is the point of counting
+  them.
+- Trial log after the session: 11 entries, latest hash `20f1694e564285c7`.
+
+What this shows: `propose` runs end to end on a local model, keeps its ideas inside the rule language,
+and every idea it suggested became a counted trial with its verdict on record. What it doesn't show:
+whether the model's ideas are any good. Two ideas are not evidence either way. Measuring that needs its
+own pre-registered check, planned after v1.0.
