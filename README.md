@@ -240,6 +240,8 @@ Market data is **not** included. Most futures data licences forbid redistributio
 
 This is research software, not financial advice. Most strategy ideas have no edge. This tool exists to tell you that early, before you trade them.
 
+Built with AI assistance.
+
 ## License
 
 MIT
